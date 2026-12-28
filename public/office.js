@@ -239,11 +239,8 @@ export const OFFICE_BG_BY_PERIOD = {
   sunset: '/office-assets/office-bg-sunset.svg',
   night: '/office-assets/office-bg-cyber.svg',
 };
-// 4-frame work animation strips for the original Anime-Agents characters.
-export const PERSONA_WORK_ASSETS = {
-  deepseek: '/office-assets/deepseek-work.svg',
-  gemini: '/office-assets/gemini-work.svg',
-};
+// Desks always use the single static portrait; typing motion is CSS bobbing.
+// (4-frame work strips kept showing ghost/half characters, so they are gone.)
 export const TASK_TEMPLATES = ['汇报一下进度', '检查一下这个', '继续刚才的', '总结一下现在的结论'];
 
 // --- Pure data helpers for the board / stats / member sheet ---
@@ -463,17 +460,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     if (asset) {
       const img = el('img', 'office-desk-img');
       img.src = asset; img.alt = ''; img.draggable = false; img.loading = 'lazy';
-      const work = PERSONA_WORK_ASSETS[persona];
-      if (work) {
-        // Single-frame strip only: never layer the static portrait under the
-        // transparent strip, that showed two characters side by side.
-        const wrap = el('span', 'office-work-strip');
-        wrap.setAttribute('aria-hidden', 'true');
-        const strip = el('img', 'office-work-strip-img');
-        strip.src = work; strip.alt = ''; strip.draggable = false; strip.loading = 'lazy';
-        wrap.append(strip);
-        desk.char.replaceChildren(wrap);
-      } else desk.char.replaceChildren(img);
+      desk.char.replaceChildren(img);
     } else desk.char.innerHTML = characterSvg(persona);
   }
 
@@ -687,7 +674,11 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       deskRow.append(desk.node);
       const persona = personaFor(person, me?.id);
       setCharacter(desk, persona);
-      desk.plateName.textContent = displayName(person, me?.id) + (person.id === me?.id ? t('（我）') : '');
+      const plateText = displayName(person, me?.id) + (person.id === me?.id ? t('（我）') : '');
+      desk.plateName.textContent = plateText;
+      // Shrink long names so the full name always fits the narrow desk plate.
+      const len = [...plateText].length;
+      desk.plateName.style.fontSize = len <= 4 ? '11px' : len <= 5 ? '10px' : len <= 6 ? '9px' : len <= 8 ? '8px' : '6.8px';
       const last = latest.get(person.id);
       const member = memberStatus({ awake, pending: pendingIds.has(person.id), lastAt: last?.at ?? 0, now });
       desk.state.textContent = member.icon + ' ' + t(member.label);

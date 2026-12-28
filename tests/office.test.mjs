@@ -92,7 +92,7 @@ test('desk and sofa slots stay inside the scene', () => {
   assert.ok(personaSlot('owner').y > personaSlot('codex').y); // owner in the public area
 });
 
-import { recentActivity, pendingMentions, slackingRank, todayMessageCount, memberTodayCount, relativeTime, PERSONA_ASSETS, PERSONA_WORK_ASSETS, OFFICE_BG, OFFICE_BG_BY_PERIOD, TASK_TEMPLATES } from '../public/office.js';
+import { recentActivity, pendingMentions, slackingRank, todayMessageCount, memberTodayCount, relativeTime, PERSONA_ASSETS, OFFICE_BG, OFFICE_BG_BY_PERIOD, TASK_TEMPLATES } from '../public/office.js';
 
 test('persona assets point at generated office artwork', () => {
   assert.equal(OFFICE_BG, '/office-assets/office-bg-sunny.svg');
@@ -102,7 +102,6 @@ test('persona assets point at generated office artwork', () => {
   assert.ok(TASK_TEMPLATES.length >= 3);
   assert.equal(OFFICE_BG_BY_PERIOD.sunset, '/office-assets/office-bg-sunset.svg');
   assert.equal(OFFICE_BG_BY_PERIOD.night, '/office-assets/office-bg-cyber.svg');
-  for (const persona of ['deepseek', 'gemini']) assert.equal(PERSONA_WORK_ASSETS[persona], `/office-assets/${persona}-work.svg`);
 });
 
 test('recentActivity merges and dedupes thread and loaded messages', () => {
