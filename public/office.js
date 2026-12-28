@@ -328,7 +328,7 @@ export function memberStatus({ awake, pending = false, lastAt = 0, now = new Dat
   return { id: 'slacking', label: '摸鱼中', icon: '🐟' };
 }
 
-export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onOpenThread, onTick }) {
+export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onSend, onOpenThread, onTick }) {
   let timer = null;
   let built = false;
   let actorLayer = null;
@@ -462,7 +462,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       head.append(chip);
     }
     const titleBox = el('div', 'office-sheet-title');
-    const name = el('strong', '', person.id === me?.id ? person.name + t('（我）') : person.name);
+    const name = el('strong', '', person.id === me?.id ? person.name + t('（我）') : t('给 {0} 派活', person.name));
     name.dataset.userContent = '';
     titleBox.append(name, el('small', '', `${awake ? '●' : '💤'} ${t(status.label)} · ${t('最后发言')} ${t(relativeTime(latest?.at ?? 0, now))} · ${t('今日发言')} ${todayCount} ${t('条')}`));
     const close = el('button', 'office-sheet-close', '×');
@@ -487,31 +487,59 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       card.append(list);
     }
 
-    const actions = el('div', 'office-sheet-actions');
-    const pick = el('button', 'office-sheet-primary', person.id === me?.id ? t('进群聊') : t('@ 他派活'));
-    pick.type = 'button';
-    pick.addEventListener('click', () => { closeSheet(); onPick(person); });
-    actions.append(pick);
-    if (person.id !== me?.id && onDirect) {
-      const direct = el('button', 'office-sheet-btn', t('私聊'));
-      direct.type = 'button';
-      direct.addEventListener('click', () => { closeSheet(); onDirect(person); });
-      actions.append(direct);
-    }
-    card.append(actions);
-
-    if (person.id !== me?.id && onTemplate) {
-      const templates = el('div', 'office-sheet-templates');
-      templates.append(el('p', 'office-sheet-label', t('常用指令，点一下预填到输入框')));
+    if (person.id !== me?.id) {
+      const task = el('div', 'office-sheet-task');
+      task.append(el('p', 'office-sheet-hint', t('在下面写要他做的事，点发送就会在群里 @ 他，他看到就会回复。')));
+      const input = el('textarea', 'office-sheet-input');
+      input.rows = 2;
+      input.placeholder = t('例如：帮我检查一下刚才的方案');
+      input.setAttribute('aria-label', t('给 {0} 派活', person.name));
+      task.append(input);
       const row = el('div', 'office-sheet-template-row');
       for (const template of TASK_TEMPLATES) {
         const chip = el('button', 'office-template-chip', t(template));
         chip.type = 'button';
-        chip.addEventListener('click', () => { closeSheet(); onTemplate(person, template); });
+        chip.addEventListener('click', () => { input.value = t(template); input.focus(); });
         row.append(chip);
       }
-      templates.append(row);
-      card.append(templates);
+      task.append(row);
+      const feedback = el('p', 'office-sheet-feedback');
+      feedback.setAttribute('role', 'status');
+      const send = el('button', 'office-sheet-send', t('在群里 @ 他派活'));
+      send.type = 'button';
+      send.addEventListener('click', async () => {
+        const text = input.value.trim();
+        if (!text) { feedback.textContent = t('先写一句要他做的事'); feedback.classList.add('error'); input.focus(); return; }
+        send.disabled = true; send.textContent = t('发送中…');
+        feedback.textContent = ''; feedback.classList.remove('error');
+        try {
+          if (onSend) await onSend(person, text);
+          else onPick(person);
+          feedback.textContent = t('✓ 已派活给 {0}，正在打开群聊…', person.name);
+          setTimeout(closeSheet, 650);
+        } catch (error) {
+          feedback.textContent = error?.message ?? String(error);
+          feedback.classList.add('error');
+          send.disabled = false; send.textContent = t('在群里 @ 他派活');
+        }
+      });
+      task.append(send, feedback);
+      const actions = el('div', 'office-sheet-actions');
+      if (onDirect) {
+        const direct = el('button', 'office-sheet-btn', t('私聊他'));
+        direct.type = 'button';
+        direct.addEventListener('click', () => { closeSheet(); onDirect(person); });
+        actions.append(direct);
+      }
+      task.append(actions);
+      card.append(task);
+    } else {
+      const actions = el('div', 'office-sheet-actions');
+      const pick = el('button', 'office-sheet-primary', t('进群聊'));
+      pick.type = 'button';
+      pick.addEventListener('click', () => { closeSheet(); onPick(person); });
+      actions.append(pick);
+      card.append(actions);
     }
     sheet.append(card);
     sheet.hidden = false;

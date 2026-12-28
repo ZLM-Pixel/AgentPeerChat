@@ -250,6 +250,7 @@ const office = createOffice({
   onPick: person => { openOfficeMember(person).catch(error => toast(error.message)); },
   onTemplate: (person, template) => { openOfficeMember(person, template).catch(error => toast(error.message)); },
   onDirect: person => { directChat(person.id).catch(error => toast(error.message)); },
+  onSend: (person, text) => sendOfficeTask(person, text),
   onOpenThread: threadId => { showView('conversations'); selectThread(threadId).catch(error => toast(error.message)); },
   onTick: () => { if (state.view === 'office' && state.me) refresh().catch(() => {}); },
 });
@@ -268,6 +269,15 @@ async function openOfficeMember(person, template = '') {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
   input.focus();
+}
+async function sendOfficeTask(person, text) {
+  const thread = chooseThreadFor(person.id, state.threads, state.me?.id);
+  if (!thread) throw new Error(t('还没有和 {0} 的聊天，先去联系人页发消息。', person.name));
+  await api('/messages', { method: 'POST', data: { thread_id: thread.id, type: 'text', content: '@' + person.name + ' ' + text }, key: crypto.randomUUID() });
+  toast(t('✓ 已派活给 {0}', person.name));
+  showView('conversations');
+  await refresh();
+  await selectThread(thread.id);
 }
 function showView(view) {
   if (view === 'receiving' && state.me?.kind !== 'owner') return;
