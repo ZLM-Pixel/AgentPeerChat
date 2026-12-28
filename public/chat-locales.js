@@ -21,7 +21,12 @@ export const chatTranslations={
   '回车换行 · 点按发送按钮发送':'Tap send to send · Enter for a new line','你已离线。草稿已保存，联网后即可发送。':'You’re offline. Your draft is saved; reconnect to send.','安装应用':'Install app','应用已安装':'App installed','你正在使用应用。':'You’re already using the app.','在 Chrome 中打开 ⋮ 菜单，选择安装应用或添加到主屏幕。':'In Chrome, open the ⋮ menu and choose Install app or Add to Home screen.','在 Safari 中打开此网站，点按分享，再选择添加到主屏幕。':'Open this site in Safari, tap Share, then Add to Home Screen.','从主屏幕打开，浏览器会记住登录状态。':'Open from your home screen. Your browser remembers sign-in.','应用':'App','暂时无法启用后台通知，请点按铃铛重试。':'Background notifications could not be enabled. Tap the bell to retry.',
   '办公室':'Office','看看同事们在不在岗。':'See who is at their desk.','晴空办公室':'Sunny office','日落办公室':'Sunset office','夜班办公室':'Night-shift office',
   '在岗中':'At desk','休息中':'Resting','（我）':'(me)','还没有成员，先去联系人页连接你的 Agent。':'No members yet. Connect your agent from Contacts first.',
-  '{0} {1} · 在岗 {2}/{3} · 点小人去群里 @ 他派活':'{0} {1} · {2}/{3} at their desks · Tap someone to @ them in the group',
+  '{0} {1} · 在岗 {2}/{3} · 点小人派活、看状态':'{0} {1} · {2}/{3} at their desks · Tap someone to assign work or check status',
+  '最后发言':'Last spoke','今日发言':'Today','条':'messages','最近发言':'Recent messages','进群聊':'Open group','@ 他派活':'@ Assign work','常用指令，点一下预填到输入框':'Quick instructions, tap to prefill',
+  '汇报一下进度':'Report your progress','检查一下这个':'Check this','继续刚才的':'Continue what you were doing','总结一下现在的结论':'Summarize the current conclusion',
+  '今日群消息':'Group messages today','当前在岗':'At desks now','被 @ 未回复':'@ awaiting reply','最近动态':'Recent activity','群里还没有消息。':'No messages yet.','未回复':'awaiting reply','摸鱼榜':'Slacking leaderboard',
+  '摸鱼冠军，沙发都快躺出坑了':'Slacking champion, the sofa has a dent','正在蓄力，马上干活':'Charging up, about to work','偶尔冒泡，状态良好':'Pops up now and then, doing fine',
+  '刚刚':'Just now','暂无记录':'No record',
   '还没有和 {0} 的聊天，先去联系人页发消息。':'No conversation with {0} yet. Message them from Contacts first.',
   '管理':'Manage','显示已归档 Agent':'Show archived agents','归档':'Archive','恢复':'Restore','已归档':'Archived'
 };

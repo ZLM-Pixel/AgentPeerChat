@@ -78,11 +78,56 @@ test('characterSvg renders distinct inline SVG per persona without external asse
 test('desk and sofa slots stay inside the scene', () => {
   for (let i = 0; i < 6; i++) {
     const slot = deskSlot(i, 6);
-    assert.ok(slot.x >= 10 && slot.x <= 90 && slot.y >= 35 && slot.y <= 75);
+    assert.ok(slot.x >= 10 && slot.x <= 90 && slot.y >= 35 && slot.y <= 90 && slot.h >= 15);
   }
-  assert.equal(deskSlot(0, 6).x, 50); // viewer at front-center boss desk
+  assert.ok(deskSlot(0, 6).x >= 35 && deskSlot(0, 6).x <= 55); // viewer at front-center boss desk
   assert.ok(deskSlot(1, 6).scale < deskSlot(0, 6).scale); // back row smaller
-  assert.equal(sofaSlot(0, 1).x, 50);
+  assert.ok(sofaSlot(0, 1).x < 40); // lounge sofa is bottom-left in the artwork
   assert.ok(sofaSlot(0, 3).x < sofaSlot(1, 3).x && sofaSlot(1, 3).x < sofaSlot(2, 3).x);
   assert.ok(sofaSlot(2, 3).y > 80); // lounge at the bottom
+});
+
+import { recentActivity, pendingMentions, slackingRank, todayMessageCount, memberTodayCount, relativeTime, PERSONA_ASSETS, OFFICE_BG, TASK_TEMPLATES } from '../public/office.js';
+
+test('persona assets point at generated office artwork', () => {
+  assert.equal(OFFICE_BG, '/office-assets/office-bg.svg');
+  for (const persona of ['owner', 'muse', 'doubao', 'deepseek', 'gemini', 'codex']) {
+    assert.equal(PERSONA_ASSETS[persona], `/office-assets/${persona}.svg`);
+  }
+  assert.ok(TASK_TEMPLATES.length >= 3);
+});
+
+test('recentActivity merges and dedupes thread and loaded messages', () => {
+  const msg = { id: 'm1', sender_id: 'a', type: 'text', content: '你好', created_at: '2026-01-02T00:00:00Z', thread_id: 'g' };
+  const items = recentActivity([{ id: 'g', last_message: msg }], [msg, { id: 'm2', sender_id: 'b', type: 'text', content: '在', created_at: '2026-01-03T00:00:00Z', thread_id: 'g' }]);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].id, 'm2');
+  assert.equal(items[1].thread_id, 'g');
+});
+
+test('pendingMentions flags @ with no later reply', () => {
+  const principals = [{ id: 'me', name: 'luming' }, { id: 'a', name: 'Muse' }, { id: 'b', name: 'Codex' }];
+  const messages = [
+    { id: '1', sender_id: 'me', type: 'text', content: '@Muse 汇报一下', mentions: ['a'], created_at: '2026-01-01T00:00:00Z', thread_id: 'g' },
+    { id: '2', sender_id: 'me', type: 'text', content: '@Codex 检查一下', mentions: ['b'], created_at: '2026-01-01T01:00:00Z', thread_id: 'g' },
+    { id: '3', sender_id: 'b', type: 'text', content: '好的', created_at: '2026-01-01T02:00:00Z', thread_id: 'g' },
+  ];
+  const pending = pendingMentions([], messages, principals);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].person_id, 'a');
+});
+
+test('slackingRank puts longest-silent first and today counts work', () => {
+  const now = new Date(2026, 0, 3, 12);
+  const principals = [{ id: 'me', name: 'me' }, { id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }];
+  const messages = [
+    { sender_id: 'a', type: 'text', content: 'x', created_at: new Date(2026, 0, 3, 10).toISOString() },
+    { sender_id: 'b', type: 'text', content: 'y', created_at: new Date(2026, 0, 1, 10).toISOString() },
+  ];
+  const rank = slackingRank(principals, [], messages, 'me');
+  assert.deepEqual(rank.map(entry => entry.person.id), ['c', 'b', 'a']);
+  assert.equal(todayMessageCount(messages, now), 1);
+  assert.equal(memberTodayCount('a', messages, now), 1);
+  assert.equal(relativeTime(now.getTime() - 5 * 60000, now), '5 分钟前');
+  assert.equal(relativeTime(0, now), '暂无记录');
 });

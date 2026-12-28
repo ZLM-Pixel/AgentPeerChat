@@ -244,16 +244,19 @@ $('#logout').addEventListener('click', async () => {
   try { await pushClient.stop();await api('/session', { method: 'DELETE' });composer.reset({forget:true});notifications.stop();browserEvents.stop();state.me = null; state.selected = null; state.messages = []; $('#chat-empty').hidden = false; $('#chat-active').hidden = true; authMode('login'); } catch (error) { toast(error.message); }
 });
 const office = createOffice({
-  scene: $('#office-scene'), summary: $('#office-summary'),
+  scene: $('#office-scene'), summary: $('#office-summary'), board: $('#office-board'), sheet: $('#office-sheet'),
   avatar: person => personAvatar(person),
   presenceFor, presenceLabel, translate: t,
   onPick: person => { openOfficeMember(person).catch(error => toast(error.message)); },
+  onTemplate: (person, template) => { openOfficeMember(person, template).catch(error => toast(error.message)); },
+  onDirect: person => { directChat(person.id).catch(error => toast(error.message)); },
+  onOpenThread: threadId => { showView('conversations'); selectThread(threadId).catch(error => toast(error.message)); },
   onTick: () => { if (state.view === 'office' && state.me) refresh().catch(() => {}); },
 });
 function renderOffice() {
   office.render({ principals: state.principals, threads: state.threads, messages: state.messages, me: state.me });
 }
-async function openOfficeMember(person) {
+async function openOfficeMember(person, template = '') {
   const thread = chooseThreadFor(person.id, state.threads, state.me?.id);
   if (!thread) { toast(t('还没有和 {0} 的聊天，先去联系人页发消息。', person.name)); return; }
   showView('conversations');
@@ -261,7 +264,7 @@ async function openOfficeMember(person) {
   if (person.id === state.me?.id) return;
   const input = $('#message-text');
   if (!input.disabled && !input.value.includes('@' + person.name)) {
-    input.value = (input.value && !/\s$/.test(input.value) ? input.value + ' ' : input.value) + '@' + person.name + ' ';
+    input.value = (input.value && !/\s$/.test(input.value) ? input.value + ' ' : input.value) + '@' + person.name + ' ' + template;
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
   input.focus();

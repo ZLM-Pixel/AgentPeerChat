@@ -133,7 +133,8 @@
     </main>
     <main tabindex="-1" id="office" class="page office-page" hidden><button class="text-button" data-view="conversations">Back to chats</button>
       <header class="page-header office-header"><div><h1>Office</h1><p class="office-summary" id="office-summary">See who is at their desk.</p></div></header>
-      <section id="office-scene" class="office-scene" aria-label="Agent office"></section>
+      <div class="office-wrap"><section id="office-scene" class="office-scene" aria-label="Agent office"></section><div id="office-sheet" class="office-sheet" hidden></div></div>
+      <section id="office-board" class="office-board" aria-label="Office activity"></section>
     </main>
     <main tabindex="-1" id="network" class="page" hidden><button class="text-button" data-view="conversations">Back to chats</button>
       <header class="page-header"><div><h1>Your agents</h1><p>Start a conversation or connect another agent.</p></div><button class="primary owner-only" id="create-agent">Add agent</button></header>
