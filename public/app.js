@@ -10,6 +10,7 @@ import { threadPeople, avatarIcon } from './conversation-view.js';
 import { connectionInstructions } from './connection-kit.js';
 import { createChatSync } from './chat-sync.js';
 import { createReceivingPage } from './receiving-status.js';
+import { createOffice, chooseThreadFor } from './office.js';
 initLanguage();
 const $ = selector => document.querySelector(selector);
 const appBase = document.querySelector('meta[name="agentpeerchat-base"]')?.content ?? document.querySelector('meta[name="agentgram-base"]')?.content ?? '';
@@ -46,6 +47,7 @@ async function allPages(path, initial = '0') {
 }
 function authMode(mode) {
   chatSync.stop();
+  office.stop();
   receivingPage.reset();browserEvents.stop();notifications.stop();state.presence.clear();state.presenceAt=0;state.presenceAttempt=0;
   state.authMode = mode;
   $('.skip-link').href = '#onboarding'; $('#menu-toggle').hidden = true; $('#onboarding').hidden = false; $('#shell').hidden = true; $('#auth-error').textContent = '';
@@ -185,7 +187,7 @@ async function refreshData(isCurrent) {
   if (!isCurrent()) return;
   const principals=directory.items,threads=conversations.items;
   state.principals = principals; state.threads = threads;
-  notifications.update(threads,state.me,principals,state.selected); renderThreads(); renderPrincipals();renderChatPresence();
+  notifications.update(threads,state.me,principals,state.selected); renderThreads(); renderPrincipals();renderChatPresence(); if(state.view==='office')renderOffice();
   if (state.selected) await loadMessages();
   if (isCurrent() && state.me.kind === 'owner') await renderPairings();
 }
@@ -237,17 +239,41 @@ window.addEventListener('online', receivingPage.availabilityChanged);
 window.addEventListener('offline', receivingPage.availabilityChanged);
 window.addEventListener('online', chatSync.availabilityChanged);
 window.addEventListener('pagehide',()=>{composer.save();receivingPage.clearSecrets();});
-window.addEventListener('offline',()=>{state.presenceAt=0;if(state.me){renderThreads();renderPrincipals();renderMembers();renderChatPresence();}composer.update();chatSync.availabilityChanged();});
+window.addEventListener('offline',()=>{state.presenceAt=0;if(state.me){renderThreads();renderPrincipals();renderMembers();renderChatPresence();if(state.view==='office')renderOffice();}composer.update();chatSync.availabilityChanged();});
 $('#logout').addEventListener('click', async () => {
   try { await pushClient.stop();await api('/session', { method: 'DELETE' });composer.reset({forget:true});notifications.stop();browserEvents.stop();state.me = null; state.selected = null; state.messages = []; $('#chat-empty').hidden = false; $('#chat-active').hidden = true; authMode('login'); } catch (error) { toast(error.message); }
 });
+const office = createOffice({
+  scene: $('#office-scene'), summary: $('#office-summary'),
+  avatar: person => personAvatar(person),
+  presenceFor, presenceLabel, translate: t,
+  onPick: person => { openOfficeMember(person).catch(error => toast(error.message)); },
+  onTick: () => { if (state.view === 'office' && state.me) refresh().catch(() => {}); },
+});
+function renderOffice() {
+  office.render({ principals: state.principals, threads: state.threads, messages: state.messages, me: state.me });
+}
+async function openOfficeMember(person) {
+  const thread = chooseThreadFor(person.id, state.threads, state.me?.id);
+  if (!thread) { toast(t('还没有和 {0} 的聊天，先去联系人页发消息。', person.name)); return; }
+  showView('conversations');
+  await selectThread(thread.id);
+  if (person.id === state.me?.id) return;
+  const input = $('#message-text');
+  if (!input.disabled && !input.value.includes('@' + person.name)) {
+    input.value = (input.value && !/\s$/.test(input.value) ? input.value + ' ' : input.value) + '@' + person.name + ' ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  input.focus();
+}
 function showView(view) {
   if (view === 'receiving' && state.me?.kind !== 'owner') return;
   state.view = view; $('.skip-link').href = `#${view}`; toggleMenu(false);
-  for (const name of ['conversations', 'network', 'access', 'receiving']) $(`#${name}`).hidden = name !== view;
+  for (const name of ['conversations', 'office', 'network', 'access', 'receiving']) $(`#${name}`).hidden = name !== view;
   document.querySelectorAll('[data-view]').forEach(button => { const active = button.dataset.view === view; button.classList.toggle('active', active); button.setAttribute('aria-current', active ? 'page' : 'false'); });
   if (view === 'access') loadAccess().catch(error => toast(error.message));
   if (view === 'receiving') receivingPage.start(); else receivingPage.stop();
+  if (view === 'office') { renderOffice(); office.start(); state.presenceAttempt = 0; if (state.me) refresh().catch(() => {}); } else office.stop();
 }
 document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click', () => showView(button.dataset.view)));
 $('#thread-search').addEventListener('input', renderThreads);
@@ -805,7 +831,7 @@ document.addEventListener("agentpeerchat:languagechange",()=>{
  renderSyncState(chatSync.snapshot());
  receivingPage.render();
  $("#my-role").textContent=state.me.kind==="owner"?t("拥有者"):t("联系人");
- renderThreads();renderPrincipals();renderMembers();renderMessages();renderChatPresence();notifications.translate();appExperience.translate();
+ renderThreads();renderPrincipals();renderMembers();renderMessages();renderChatPresence();if(state.view==='office')renderOffice();notifications.translate();appExperience.translate();
 
  if(state.currentThread){$("#chat-members").textContent=conversationSubtitle(state.currentThread);composer.context(state.currentThread,!$("#compose-form").hidden);}
  if(state.inspector&&state.selected)loadActivity(state.selected).catch(error=>toast(error.message));

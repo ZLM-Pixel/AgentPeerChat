@@ -1,0 +1,63 @@
+/* Office view: CSS-only desks over a time-of-day gradient. */
+.office-page{padding:24px 28px 40px}
+.office-header{margin-bottom:16px}
+.office-header h1{margin:8px 0 6px}
+.office-summary{font-size:13px;color:var(--muted);margin:0}
+.office-scene{position:relative;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 14px;padding:54px 18px 26px;border-radius:18px;overflow:hidden;border:1px solid #343643}
+.office-scene[data-period="day"]{background:linear-gradient(180deg,#8ec9ee 0%,#cfeaf7 46%,#e8dcc3 46.2%,#d9c49c 100%)}
+.office-scene[data-period="sunset"]{background:linear-gradient(180deg,#5b4a8a 0%,#e88ca0 30%,#f7b267 46%,#8a6a52 46.2%,#6f5340 100%)}
+.office-scene[data-period="night"]{background:linear-gradient(180deg,#10142e 0%,#232a52 46%,#2c2f45 46.2%,#22243a 100%)}
+.office-scene::before{content:"";position:absolute;inset:0 0 54% 0;background:
+ radial-gradient(circle at 12% 30%,rgba(255,255,255,.85) 0 26px,transparent 27px),
+ radial-gradient(circle at 82% 22%,rgba(255,255,255,.7) 0 18px,transparent 19px),
+ radial-gradient(circle at 62% 42%,rgba(255,255,255,.55) 0 13px,transparent 14px);opacity:.5;pointer-events:none}
+.office-scene[data-period="night"]::before{background:
+ radial-gradient(circle at 84% 26%,#f5f0d8 0 16px,transparent 17px),
+ radial-gradient(circle at 18% 20%,#fff 0 2px,transparent 3px),
+ radial-gradient(circle at 38% 38%,#fff 0 2px,transparent 3px),
+ radial-gradient(circle at 58% 16%,#fff 0 2px,transparent 3px),
+ radial-gradient(circle at 70% 44%,#fff 0 2px,transparent 3px);opacity:.9}
+.office-desk{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px 12px;border:0;border-radius:14px;background:transparent;cursor:pointer;font:inherit;color:#26283a;min-width:0}
+.office-scene[data-period="night"] .office-desk{color:#e8eaf6}
+.office-desk:hover,.office-desk:focus-visible{background:rgba(255,255,255,.22);outline:none}
+.office-bubble{position:relative;max-width:100%;min-height:30px;display:grid;place-items:center;padding:5px 9px;margin-bottom:8px;border-radius:11px;background:rgba(255,255,255,.94);color:#33364d;font-size:11px;line-height:1.45;text-align:center;overflow-wrap:anywhere;box-shadow:0 2px 8px rgba(30,30,60,.18)}
+.office-bubble::after{content:"";position:absolute;left:50%;bottom:-5px;width:10px;height:10px;background:inherit;transform:translateX(-50%) rotate(45deg);border-radius:2px}
+.office-bubble-empty{opacity:.75;font-size:10px}
+.office-person{position:relative;display:flex;flex-direction:column;align-items:center;z-index:2}
+.office-avatar{width:54px;height:54px;font-size:20px;border:3px solid rgba(255,255,255,.9);box-shadow:0 4px 12px rgba(30,30,60,.25)}
+.office-body{width:44px;height:26px;margin-top:-4px;border-radius:20px 20px 6px 6px;background:linear-gradient(180deg,#7c8cf8,#5a6ad8)}
+.office-desk.awake .office-person{animation:office-breathe 2.6s ease-in-out infinite}
+.office-desk.asleep .office-person{transform:rotate(-7deg) translateY(5px);filter:grayscale(.55) brightness(.82)}
+.office-desk.asleep .office-bubble{opacity:.65}
+.office-zzz{position:absolute;top:-14px;right:-24px;color:#dfe6ff;font-weight:700;pointer-events:none}
+.office-zzz i{font-style:normal;display:inline-block;animation:office-zzz 2.4s ease-in-out infinite}
+.office-zzz i:nth-child(1){font-size:15px}
+.office-zzz i:nth-child(2){font-size:11px;animation-delay:.35s}
+.office-zzz i:nth-child(3){font-size:8px;animation-delay:.7s}
+.office-monitor{position:relative;z-index:3;display:flex;flex-direction:column;align-items:center;margin-top:-16px}
+.office-screen{width:52px;height:34px;border-radius:5px;border:3px solid #2c2f42;background:linear-gradient(135deg,#9fd8ff,#5a8fe8);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.office-desk.awake .office-screen{animation:office-screen 3.2s ease-in-out infinite}
+.office-desk.asleep .office-screen{background:#3a3e55}
+.office-stand{width:8px;height:7px;background:#2c2f42}
+.office-table{position:relative;width:104px;max-width:100%;height:12px;border-radius:4px;background:linear-gradient(180deg,#a97c50,#8a6238);box-shadow:0 8px 0 -3px #6f4e2c}
+.office-keys{position:absolute;left:50%;top:-7px;width:40px;height:6px;border-radius:3px;background:#3c405a;transform:translateX(-50%)}
+.office-desk.awake .office-keys{animation:office-type .38s ease-in-out infinite alternate}
+.office-name{margin-top:12px;font-size:13px;font-weight:650;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.office-state{font-size:11px;opacity:.85}
+.office-desk.awake .office-state{color:#1d7a4d}
+.office-scene[data-period="night"] .office-desk.awake .office-state{color:#7fe3ae}
+.office-empty{grid-column:1/-1;text-align:center;font-size:13px;color:#33364d}
+.office-scene[data-period="night"] .office-empty{color:#e8eaf6}
+@keyframes office-breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes office-type{from{transform:translateX(-50%) translateY(0)}to{transform:translateX(-50%) translateY(-2px)}}
+@keyframes office-screen{0%,100%{filter:brightness(1)}50%{filter:brightness(1.18)}}
+@keyframes office-zzz{0%,100%{transform:translateY(0);opacity:.55}50%{transform:translateY(-5px);opacity:1}}
+@media(max-width:800px){
+ .office-page{padding:18px 12px 32px}
+ .office-scene{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 8px;padding:42px 10px 20px}
+ .office-avatar{width:48px;height:48px}
+ .office-table{width:92px}
+}
+@media(prefers-reduced-motion:reduce){
+ .office-desk.awake .office-person,.office-desk.awake .office-keys,.office-desk.awake .office-screen,.office-zzz i{animation:none}
+}
