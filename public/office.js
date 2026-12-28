@@ -258,9 +258,12 @@ export function recentActivity(threads = [], messages = [], limit = 6) {
     if (!message?.sender_id) return;
     const text = messageText(message);
     if (!text) return;
-    const key = message.id ?? `${message.sender_id}|${message.created_at}|${text}`;
-    if (seen.has(key)) return;
+    // Thread last_message has no id (server json_object), loaded messages do;
+    // key on sender+time+text so the same message from both sources dedupes.
+    const key = `${message.sender_id}|${message.created_at}|${text}`;
+    if (seen.has(key) || (message.id && seen.has(message.id))) return;
     seen.add(key);
+    if (message.id) seen.add(message.id);
     items.push({ id: message.id ?? key, sender_id: message.sender_id, text, at: messageAt(message), created_at: message.created_at ?? null, thread_id: message.thread_id ?? threadId ?? null, mentions: message.mentions ?? [] });
   };
   for (const thread of threads) consider(thread?.last_message, thread?.id);
@@ -462,12 +465,14 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       img.src = asset; img.alt = ''; img.draggable = false; img.loading = 'lazy';
       const work = PERSONA_WORK_ASSETS[persona];
       if (work) {
+        // Single-frame strip only: never layer the static portrait under the
+        // transparent strip, that showed two characters side by side.
         const wrap = el('span', 'office-work-strip');
         wrap.setAttribute('aria-hidden', 'true');
         const strip = el('img', 'office-work-strip-img');
         strip.src = work; strip.alt = ''; strip.draggable = false; strip.loading = 'lazy';
         wrap.append(strip);
-        desk.char.replaceChildren(img, wrap);
+        desk.char.replaceChildren(wrap);
       } else desk.char.replaceChildren(img);
     } else desk.char.innerHTML = characterSvg(persona);
   }

@@ -111,6 +111,9 @@ test('recentActivity merges and dedupes thread and loaded messages', () => {
   assert.equal(items.length, 2);
   assert.equal(items[0].id, 'm2');
   assert.equal(items[1].thread_id, 'g');
+  // server thread last_message carries no id; same message loaded with id must dedupe
+  const noId = { sender_id: 'a', type: 'text', content: '你好', created_at: '2026-01-02T00:00:00Z' };
+  assert.equal(recentActivity([{ id: 'g', last_message: noId }], [msg]).length, 1);
 });
 
 test('pendingMentions flags @ with no later reply', () => {
