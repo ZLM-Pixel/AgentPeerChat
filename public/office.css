@@ -23,16 +23,22 @@
  animation:office-dust 14s ease-in-out infinite alternate}
 .office-scene[data-period="night"] .office-dust{opacity:.9}
 .office-actors{position:absolute;inset:0;z-index:3}
-.office-actor{position:absolute;padding:0;border:0;background:transparent;cursor:pointer;font:inherit;transform:translate(-50%,-100%);transition:left 1.25s cubic-bezier(.45,.05,.35,1),top 1.25s cubic-bezier(.45,.05,.35,1),height 1.25s ease}
+.office-actor{position:absolute;padding:0;border:0;background:transparent;cursor:pointer;font:inherit;display:flex;align-items:flex-end;justify-content:center;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;transform:translate(-50%,-100%);transition:left 1.25s cubic-bezier(.45,.05,.35,1),top 1.25s cubic-bezier(.45,.05,.35,1),height 1.25s ease}
 .office-actor:focus-visible{outline:3px solid #8b6fe8;outline-offset:2px;border-radius:16px}
 .office-shadow{position:absolute;left:50%;bottom:-2%;width:72%;height:7%;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse at center,rgba(40,26,80,.38),transparent 70%);pointer-events:none}
-.office-char{display:block;height:100%;position:relative}
+.office-char{display:block;height:calc(100% * var(--char-scale,1));position:relative;flex:none;pointer-events:none}
+.office-actor[data-persona="muse"]{--char-scale:.93}
+.office-actor[data-persona="codex"]{--char-scale:.93}
+.office-actor[data-persona="doubao"]{--char-scale:1.1}
+.office-actor[data-persona="gemini"]{--char-scale:.97}
+.office-actor[data-persona="deepseek"]{--char-scale:.97}
+.office-char-img,.office-work-strip-img,.office-sheet-avatar{pointer-events:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .office-char-img{height:100%;width:auto;display:block;filter:drop-shadow(0 6px 6px rgba(40,28,70,.30));user-select:none;-webkit-user-drag:none}
 .office-char-svg{height:100%;width:auto;display:block;filter:drop-shadow(0 5px 5px rgba(40,28,70,.28))}
 .office-work-strip{display:none;position:absolute;inset:0;overflow:hidden}
-.office-work-strip-img{height:100%;width:400%;max-width:none;display:block;animation:office-work 1.1s steps(4) infinite}
+.office-work-strip-img{height:100%;width:400%;max-width:none;display:block;object-fit:fill;animation:office-work 1.1s steps(4) infinite}
 .office-actor.awake:not(.speaking) .office-work-strip{display:block}
-.office-actor.awake:not(.speaking):has(.office-work-strip) .office-char-img{visibility:hidden}
+.office-actor.awake:not(.speaking):has(.office-work-strip) .office-char-img{display:none}
 .office-credit{max-width:880px;margin:10px auto 0;font-size:11px;color:var(--muted);text-align:center}
 .office-actor.awake .office-char{animation:office-bob 2.2s ease-in-out infinite;animation-delay:var(--delay,0s)}
 .office-actor.speaking .office-char{animation:office-bounce .62s ease-in-out infinite}
@@ -51,8 +57,8 @@
 .office-bubble-empty{opacity:.85;font-size:10px;min-width:0}
 .office-actor.asleep .office-bubble{opacity:.8}
 .office-actor.speaking .office-bubble{animation:office-pop .6s ease-in-out infinite alternate}
-.office-plate{position:absolute;left:50%;top:calc(100% + 2px);transform:translateX(-50%);display:flex;flex-direction:row;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:rgba(38,40,58,.78);color:#f2f3fa;white-space:nowrap;pointer-events:none;z-index:5}
-.office-plate-name{font-size:10.5px;font-weight:650;line-height:1.35;max-width:76px;overflow:hidden;text-overflow:ellipsis}
+.office-plate{position:absolute;left:50%;top:calc(100% + 2px + var(--plate-dy,0px));transform:translateX(-50%);display:flex;flex-direction:row;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:rgba(38,40,58,.78);color:#f2f3fa;white-space:nowrap;pointer-events:none;z-index:5}
+.office-plate-name{font-size:10.5px;font-weight:650;line-height:1.35}
 .office-plate-state{font-size:9px;line-height:1.35;color:#b9bed6}
 .office-plate.awake .office-plate-state{color:#7fe3ae}
 .office-actor[data-persona="gemini"] .office-plate{box-shadow:inset 0 0 0 1.5px rgba(167,139,250,.85)}
@@ -101,7 +107,9 @@
 .office-slack-row strong{font-size:13px}
 .office-slack-row small{font-size:11.5px;color:var(--muted);line-height:1.45}
 .office-board-empty{font-size:13px;color:var(--muted);margin:4px 0}
-@keyframes office-work{from{transform:translateX(0)}to{transform:translateX(-75%)}}
+/* -100% with steps(4) holds 0/-25/-50/-75%: exactly one frame each.
+   (-75% would offset every frame and show two characters at once.) */
+@keyframes office-work{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 @keyframes office-bob{0%,100%{transform:translateY(0) rotate(-.6deg)}50%{transform:translateY(-3px) rotate(.6deg)}}
 @keyframes office-bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px) rotate(-1.4deg)}}
 @keyframes office-breathe{0%,100%{transform:rotate(-16deg) translateY(4%) scale(1)}50%{transform:rotate(-16deg) translateY(3%) scale(1.025)}}
@@ -115,8 +123,9 @@
  .office-bubble{max-width:82px;font-size:9px;padding:3px 6px}
  .office-actor.presenting .office-bubble{max-width:104px;font-size:10px}
  .office-plate{padding:0 5px;gap:3px}
- .office-plate-name{font-size:9.5px;max-width:56px}
+ .office-plate-name{font-size:9.5px}
  .office-plate-state{font-size:8px}
+ .office-plate-label{display:none}
  .office-board-columns{grid-template-columns:1fr}
  .office-sheet-avatar{height:52px}
 }
@@ -163,3 +172,6 @@
 .office-sheet-feedback{font-size:13px;margin:8px 0 0;min-height:18px;color:#7fe3ae}
 .office-sheet-feedback.error{color:#ffb3c2}
 .office-sheet-actions .office-sheet-btn{flex:1}
+
+.office-sheet-steps{display:flex;gap:8px;margin:2px 0 10px}
+.office-sheet-step{flex:1;text-align:center;font-size:13px;font-weight:650;padding:8px 4px;border-radius:10px;background:rgba(139,111,232,.22);color:#e8e2ff;border:1px solid rgba(167,139,250,.45)}

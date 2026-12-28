@@ -162,3 +162,22 @@ test('memberStatus derives plate states', () => {
   assert.equal(memberStatus({ awake: true, lastAt: now.getTime() - 3 * 3600000, now }).label, '摸鱼中');
   assert.equal(memberStatus({ awake: true, lastAt: 0, now }).label, '摸鱼中');
 });
+
+import { displayName } from '../public/office.js';
+
+test('displayName shortens plates so names never truncate on phones', () => {
+  assert.equal(displayName({ id: 'c', kind: 'agent', name: 'DeepSeek Harness' }, 'me'), 'DeepSeek');
+  assert.equal(displayName({ id: 'b', kind: 'agent', name: '豆包' }, 'me'), '豆包');
+  assert.equal(displayName({ id: 'e', kind: 'agent', name: 'Codex' }, 'me'), 'Codex');
+  assert.equal(displayName({ id: 'me', kind: 'owner', name: 'luming zhang' }, 'me'), 'luming');
+  assert.equal(displayName({ id: 'd', kind: 'agent', name: 'Antigravity' }, 'me'), 'Antigravity');
+});
+
+test('neighbouring desk slots stagger nameplates vertically', () => {
+  const back = ['gemini', 'deepseek', 'muse', 'codex'].map(personaSlot);
+  for (let i = 1; i < back.length; i++) {
+    assert.ok(back[i].x - back[i - 1].x >= 24, 'back row spacing');
+    assert.notEqual(back[i].plateDy, back[i - 1].plateDy, 'plates staggered');
+  }
+  assert.notEqual(personaSlot('owner').plateDy, personaSlot('doubao').plateDy);
+});

@@ -78,18 +78,31 @@ export function personaFor(person, meId = null) {
   return 'generic';
 }
 
+// Short plate names: full names like "DeepSeek Harness" truncate and
+// collide on phones, so plates show the canonical short name.
+export function displayName(person, meId = null) {
+  const persona = personaFor(person, meId);
+  const short = { deepseek: 'DeepSeek', doubao: '豆包', codex: 'Codex', muse: 'Muse' }[persona];
+  if (short) return short;
+  if (persona === 'gemini') return /antigravity/i.test(person?.name ?? '') ? 'Antigravity' : 'Gemini';
+  const first = String(person?.name ?? '').trim().split(/\s+/)[0] ?? '';
+  return persona === 'owner' ? first : truncateText(first, 10);
+}
+
 // Desk slots in scene coordinates (percent), matched to the generated
 // office artwork: four colour-zoned workstations across the top (lavender,
 // misty blue, warm cream, pale grey-blue), the owner by the meeting table
 // and doubao in the lounge. Known personas get fixed zones so each member
 // keeps their colour area; unknown members fill the generic slots.
+// plateDy staggers neighbouring nameplates vertically so plates never
+// overlap or truncate on narrow phone screens.
 const DESK_SLOTS = [
-  { x: 43, y: 90, h: 36, scale: 1.08, row: 'front' },
-  { x: 62, y: 58, h: 34, scale: 0.9, row: 'back' },
-  { x: 87, y: 58, h: 34, scale: 0.9, row: 'back' },
-  { x: 13, y: 58, h: 34, scale: 0.9, row: 'back' },
-  { x: 37, y: 58, h: 34, scale: 0.9, row: 'back' },
-  { x: 76, y: 90, h: 36, scale: 0.98, row: 'front' },
+  { x: 38, y: 88, h: 32, scale: 1.08, row: 'front', plateDy: 0 },
+  { x: 61, y: 56, h: 32, scale: 0.9, row: 'back', plateDy: 0 },
+  { x: 86, y: 56, h: 32, scale: 0.9, row: 'back', plateDy: 15 },
+  { x: 11, y: 56, h: 32, scale: 0.9, row: 'back', plateDy: 0 },
+  { x: 36, y: 56, h: 32, scale: 0.9, row: 'back', plateDy: 15 },
+  { x: 72, y: 88, h: 32, scale: 0.98, row: 'front', plateDy: 15 },
 ];
 
 const PERSONA_SLOTS = {
@@ -114,8 +127,8 @@ export function personaSlot(persona, index = 0, total = DESK_SLOTS.length) {
 // Sleepers line up along the lounge sofa on the left of the public area.
 export function sofaSlot(index, total = 1) {
   const spread = Math.min(total, 4);
-  const x = spread <= 1 ? 17 : 10 + (18 / (spread - 1)) * Math.min(index, spread - 1);
-  return { x, y: 85, h: 27, scale: 0.62 };
+  const x = spread <= 1 ? 16 : 8 + (24 / (spread - 1)) * Math.min(index, spread - 1);
+  return { x, y: 84, h: 25, scale: 0.62, plateDy: (index % 2) * 13 };
 }
 
 const PERSONAS = {
@@ -317,7 +330,7 @@ export function latestSpeaker(threads = [], messages = [], now = new Date(), win
   return best;
 }
 
-export function meetingSlot() { return { x: 56, y: 92, h: 38, scale: 1.1, row: 'front' }; }
+export function meetingSlot() { return { x: 56, y: 90, h: 33, scale: 1.1, row: 'front', plateDy: 0 }; }
 
 // Status plate derivation, consistent with pendingMentions + slackingRank data:
 // offline -> 已下班, @-pending -> 等回复, spoke within 30m -> 工作中, else 摸鱼中.
@@ -381,10 +394,15 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const plateName = el('strong', 'office-plate-name');
       plateName.dataset.userContent = '';
       const plateState = el('small', 'office-plate-state');
+      const plateIcon = el('span', 'office-plate-icon');
+      const plateLabel = el('span', 'office-plate-label');
+      plateState.append(plateIcon, plateLabel);
       plate.append(plateName, plateState);
       node.append(bubble, shadow, char, blanket, zzz, plate);
-      actor = { node, bubble, char, plate, plateName, plateState, person, persona: null };
+      actor = { node, bubble, char, plate, plateName, plateState, plateIcon, plateLabel, person, persona: null };
       node.addEventListener('click', () => openSheet(actor.person));
+      // Long-press must open the sheet, not the image save/copy menu.
+      node.addEventListener('contextmenu', event => event.preventDefault());
       actors.set(person.id, actor);
       actorLayer.append(node);
     }
@@ -489,6 +507,9 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
 
     if (person.id !== me?.id) {
       const task = el('div', 'office-sheet-task');
+      const steps = el('div', 'office-sheet-steps');
+      for (const step of ['1 点小人', '2 写任务', '3 点发送']) steps.append(el('span', 'office-sheet-step', t(step)));
+      task.append(steps);
       task.append(el('p', 'office-sheet-hint', t('在下面写要他做的事，点发送就会在群里 @ 他，他看到就会回复。')));
       const input = el('textarea', 'office-sheet-input');
       input.rows = 2;
@@ -631,10 +652,10 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const slot = personaSlot(personaFor(person, me?.id), index, ordered.length);
       const actor = ensureActor(person);
       setCharacter(actor, personaFor(person, me?.id));
-      actor.plateName.textContent = person.id === me?.id ? person.name + t('（我）') : person.name;
+      actor.plateName.textContent = displayName(person, me?.id) + (person.id === me?.id ? t('（我）') : '');
       const last = latest.get(person.id);
       const member = memberStatus({ awake, pending: pendingIds.has(person.id), lastAt: last?.at ?? 0, now });
-      actor.plateState.textContent = `${member.icon} ${t(member.label)}`;
+      actor.plateIcon.textContent = member.icon; actor.plateLabel.textContent = ' ' + t(member.label);
       actor.plate.dataset.status = member.id;
       actor.node.dataset.status = member.id;
       actor.plate.classList.toggle('awake', awake);
@@ -657,6 +678,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       actor.node.style.left = pos.x + '%';
       actor.node.style.top = pos.y + '%';
       actor.node.style.height = pos.h + '%';
+      actor.node.style.setProperty('--plate-dy', (pos.plateDy ?? 0) + 'px');
       actor.node.style.zIndex = speaking ? 95 : awake ? Math.round(pos.y) : 35;
       if (personaFor(person, me?.id) === 'generic' && avatar && !actor.chip) {
         const chip = avatar(person);
