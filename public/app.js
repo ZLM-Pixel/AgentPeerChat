@@ -290,6 +290,9 @@ async function sendOfficeGroup(text) {
 function showView(view) {
   if (view === 'receiving' && state.me?.kind !== 'owner') return;
   state.view = view; $('.skip-link').href = `#${view}`; toggleMenu(false);
+  document.body.classList.toggle('office-view', view === 'office');
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.content = view === 'office' ? '#f7f0e1' : '#15161c';
   for (const name of ['conversations', 'office', 'network', 'access', 'receiving']) $(`#${name}`).hidden = name !== view;
   document.querySelectorAll('[data-view]').forEach(button => { const active = button.dataset.view === view; button.classList.toggle('active', active); button.setAttribute('aria-current', active ? 'page' : 'false'); });
   if (view === 'access') loadAccess().catch(error => toast(error.message));

@@ -374,8 +374,6 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
 
   function buildRoom() {
     scene.replaceChildren();
-    const nav = el('div', 'office-nav');
-    nav.append(el('span', 'office-nav-title', t('AI 聊天室')), el('span', 'office-nav-dots', '···'));
     const head = el('div', 'office-headrow');
     head.append(el('h2', 'office-headtitle', t('AI 办公室')));
     capsule = el('span', 'office-capsule');
@@ -421,7 +419,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       btn.addEventListener('click', action);
       tools.append(btn);
     }
-    scene.append(nav, head, deskRow, chatFlow, composer, composerNote, tools);
+    scene.append(head, deskRow, chatFlow, composer, composerNote, tools);
     built = true;
   }
 
@@ -616,6 +614,11 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     const { principals, threads, messages, me, now } = data;
     const items = recentActivity(threads, messages, 30).reverse();
     const pending = pendingMentions(threads, messages, principals);
+    // Preserve the reader's place across re-renders; only follow new
+    // messages when already near the bottom (or on first render).
+    const prevTop = chatFlow.scrollTop;
+    const nearBottom = !chatFlow.childElementCount ||
+      chatFlow.scrollHeight - prevTop - chatFlow.clientHeight < 80;
     chatFlow.replaceChildren();
     if (!items.length) {
       chatFlow.append(el('p', 'office-flow-empty', t('群里还没有消息，在下面说第一句吧。')));
@@ -649,7 +652,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       row.append(avatarBox, body);
       chatFlow.append(row);
     }
-    chatFlow.scrollTop = chatFlow.scrollHeight;
+    chatFlow.scrollTop = nearBottom ? chatFlow.scrollHeight : prevTop;
   }
 
   function render({ principals = [], threads = [], messages = [], me = null, now = new Date() } = {}) {
