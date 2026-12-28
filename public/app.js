@@ -256,6 +256,8 @@ const office = createOffice({
   onDirect: person => { directChat(person.id).catch(error => toast(error.message)); },
   onSend: (person, text) => sendOfficeTask(person, text),
   onSendGroup: text => sendOfficeGroup(text),
+  onSendFile: (file, caption) => sendOfficeFile(file, caption),
+  onListFiles: () => listOfficeFiles(),
   onOpenThread: threadId => { showView('conversations'); selectThread(threadId).catch(error => toast(error.message)); },
   onTick: () => { if (state.view === 'office' && state.me) refresh().catch(() => {}); },
 });
@@ -284,9 +286,35 @@ async function sendOfficeTask(person, text) {
   await refresh();
   await selectThread(thread.id);
 }
-async function sendOfficeGroup(text) {
-  const thread = chooseThreadFor(state.me?.id, state.threads, state.me?.id)
+function officeGroupThread() {
+  return chooseThreadFor(state.me?.id, state.threads, state.me?.id)
     ?? [...state.threads].sort((a,b)=>(b.participants?.length??0)-(a.participants?.length??0))[0];
+}
+async function sendOfficeFile(file, caption) {
+  const thread = officeGroupThread();
+  if (!thread) throw new Error(t('还没有群聊，先去联系人页发消息。'));
+  const response = await fetch(`${appBase}/api/v1/files?thread_id=${encodeURIComponent(thread.id)}`, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
+    body: file, signal: AbortSignal.timeout?.(60000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error?.message ?? t('Request failed.'));
+  const uploaded = result.file;
+  await api('/messages', { method: 'POST', data: { thread_id: thread.id, type: 'artifact',
+    content: { url: uploaded.url, name: uploaded.name, mime: uploaded.mime, size: uploaded.size, ...(caption ? { caption } : {}) } },
+    key: crypto.randomUUID() });
+  await refresh();
+  return uploaded;
+}
+async function listOfficeFiles() {
+  const thread = officeGroupThread();
+  if (!thread) return [];
+  const result = await api(`/files?thread_id=${encodeURIComponent(thread.id)}`);
+  return result.items ?? [];
+}
+async function sendOfficeGroup(text) {
+  const thread = officeGroupThread();
   if (!thread) throw new Error(t('还没有群聊，先去联系人页发消息。'));
   await api('/messages', { method: 'POST', data: { thread_id: thread.id, type: 'text', content: text }, key: crypto.randomUUID() });
   await refresh();

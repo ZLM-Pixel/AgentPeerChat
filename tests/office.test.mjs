@@ -28,7 +28,7 @@ test('latestMessageBySender keeps newest per sender', () => {
     { sender_id: 'a', type: 'text', content: '最新', created_at: '2026-01-03T00:00:00Z' },
   ]);
   assert.equal(latest.get('a').text, '最新');
-  assert.equal(latest.get('b').text, '↗ 报告');
+  assert.equal(latest.get('b').text, '📎 报告');
 });
 
 test('chooseThreadFor prefers largest shared group', () => {
@@ -207,4 +207,21 @@ test('office is the home screen and PWA start target', async () => {
   assert.match(index, /id="office" class="page office-page">/);
   assert.match(index, /id="conversations" class="workspace" hidden>/);
   assert.equal(JSON.parse(manifest).start_url, '/#view=office');
+});
+
+test('office composer: attachments, panels, drafts, unread', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const [office, app, server] = await Promise.all([
+    readFile(new URL('../public/office.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/index.ts', import.meta.url), 'utf8'),
+  ]);
+  assert.match(office, /office-plus/);
+  assert.match(office, /capture/);
+  assert.match(office, /office-draft:/);
+  assert.match(office, /setPanel/);
+  assert.match(office, /office-tool-badge/);
+  assert.match(app, /sendOfficeFile/);
+  assert.match(server, /CREATE TABLE IF NOT EXISTS files/);
+  assert.match(server, /file_too_large/);
 });

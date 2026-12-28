@@ -19,7 +19,7 @@ export function truncateText(text, max = 42) {
 function messageText(message) {
   if (!message) return '';
   if (message.type === 'text') return typeof message.content === 'string' ? message.content : '';
-  if (message.type === 'artifact') return '↗ ' + (message.content?.name ?? 'Deliverable');
+  if (message.type === 'artifact') return '📎 ' + (message.content?.name ?? '文件') + (message.content?.caption ? ' ' + message.content.caption : '');
   if (message.type === 'json') return '…';
   return typeof message.content === 'string' ? message.content : '';
 }
@@ -261,7 +261,7 @@ export function recentActivity(threads = [], messages = [], limit = 6) {
     if (seen.has(key) || (message.id && seen.has(message.id))) return;
     seen.add(key);
     if (message.id) seen.add(message.id);
-    items.push({ id: message.id ?? key, sender_id: message.sender_id, text, at: messageAt(message), created_at: message.created_at ?? null, thread_id: message.thread_id ?? threadId ?? null, mentions: message.mentions ?? [] });
+    items.push({ id: message.id ?? key, sender_id: message.sender_id, text, at: messageAt(message), created_at: message.created_at ?? null, thread_id: message.thread_id ?? threadId ?? null, mentions: message.mentions ?? [], type: message.type ?? 'text', content: message.content ?? null });
   };
   for (const thread of threads) consider(thread?.last_message, thread?.id);
   for (const message of messages) consider(message, message?.thread_id);
@@ -357,12 +357,162 @@ export function clockTime(at) {
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
-export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onSend, onSendGroup, onOpenThread, onTick }) {
+export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onSend, onSendGroup, onSendFile, onListFiles, onOpenThread, onTick }) {
   let timer = null;
   let built = false;
   let lastData = null;
   let sheetPersonId = null;
   let deskRow = null, chatFlow = null, capsule = null, composerInput = null, composerBtn = null, composerNote = null;
+  let panel = 'chat'; // chat | files | ideas | tasks | voice — state kept across switches
+  let panelBox = null, toolBtns = {}, pendingFile = null, attachBar = null, filesCache = null, draftRestoredFor = null;
+  const draftKey = () => 'office-draft:' + (lastData?.me?.id ?? 'me');
+  const seenKey = () => 'office-seen:' + (lastData?.me?.id ?? 'me');
+  function saveDraft() { try { localStorage.setItem(draftKey(), composerInput?.value ?? ''); } catch {} }
+  function restoreDraft() {
+    const who = lastData?.me?.id ?? 'me';
+    if (draftRestoredFor === who || !composerInput) return;
+    draftRestoredFor = who;
+    try { const saved = localStorage.getItem(draftKey()); if (saved && !composerInput.value) composerInput.value = saved; } catch {}
+    syncSendBtn();
+  }
+  function syncSendBtn() {
+    if (!composerBtn) return;
+    const has = Boolean(composerInput?.value.trim() || pendingFile);
+    composerBtn.classList.toggle('ready', has);
+    composerBtn.disabled = !has;
+  }
+  function setPanel(next) {
+    panel = next;
+    for (const [id, btn] of Object.entries(toolBtns)) btn.classList.toggle('active', id === next);
+    if (chatFlow) chatFlow.hidden = next !== 'chat';
+    if (panelBox) panelBox.hidden = next === 'chat';
+    if (next === 'chat') markSeen();
+    renderPanel();
+  }
+  function markSeen() {
+    const items = lastData ? recentActivity(lastData.threads, lastData.messages, 1) : [];
+    try { localStorage.setItem(seenKey(), String(items[0]?.at ?? Date.now())); } catch {}
+    updateUnread();
+  }
+  function updateUnread() {
+    const badge = toolBtns.chat?.querySelector('.office-tool-badge');
+    if (!badge || !lastData) return;
+    let seen = 0; try { seen = Number(localStorage.getItem(seenKey()) ?? 0); } catch {}
+    const count = panel === 'chat' ? 0 : recentActivity(lastData.threads, lastData.messages, 50)
+      .filter(item => item.at > seen && item.sender_id !== lastData.me?.id).length;
+    badge.hidden = !count;
+    badge.textContent = count > 99 ? '99+' : String(count);
+  }
+  async function prepareFile(file) {
+    // Photos from phones are several MB; shrink to fit the 1.5MB store.
+    if (!file.type.startsWith('image/') || file.size <= 1400000) return file;
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+      if (blob && blob.size < file.size) return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+    } catch {}
+    return file;
+  }
+  function showPendingFile() {
+    attachBar.replaceChildren();
+    attachBar.hidden = !pendingFile;
+    if (!pendingFile) { syncSendBtn(); return; }
+    const chip = el('span', 'office-attach-chip');
+    if (pendingFile.type.startsWith('image/')) {
+      const img = el('img', 'office-attach-thumb');
+      img.src = URL.createObjectURL(pendingFile); img.alt = '';
+      chip.append(img);
+    } else chip.append(el('span', 'office-attach-icon', pendingFile.type.startsWith('video/') ? '🎬' : '📄'));
+    const label = el('span', 'office-attach-name', pendingFile.name + ' · ' + Math.max(1, Math.round(pendingFile.size / 1024)) + 'KB');
+    const remove = el('button', 'office-attach-remove', '×');
+    remove.type = 'button'; remove.setAttribute('aria-label', t('移除附件'));
+    remove.addEventListener('click', () => { pendingFile = null; showPendingFile(); });
+    chip.append(label, remove);
+    attachBar.append(chip);
+    syncSendBtn();
+  }
+  function renderPanel() {
+    if (!panelBox || panel === 'chat' || !lastData) return;
+    const { principals, threads, messages, me, now } = lastData;
+    panelBox.replaceChildren();
+    if (panel === 'files') {
+      panelBox.append(el('h3', 'office-panel-title', '📁 ' + t('群文件')));
+      const list = el('div', 'office-panel-list');
+      panelBox.append(list);
+      const renderFiles = items => {
+        list.replaceChildren();
+        if (!items?.length) { list.append(el('p', 'office-flow-empty', t('还没有文件，点输入框左边的 + 发第一个吧。'))); return; }
+        for (const item of items) {
+          const row = el('a', 'office-file-row');
+          row.href = item.url; row.target = '_blank'; row.rel = 'noopener';
+          const who = principals.find(person => person.id === item.sender_id);
+          row.append(el('span', 'office-attach-icon', String(item.mime).startsWith('image/') ? '🖼️' : String(item.mime).startsWith('video/') ? '🎬' : '📄'),
+            el('span', 'office-file-name', item.name),
+            el('small', '', (who ? displayName(who, me?.id) + ' · ' : '') + Math.max(1, Math.round((item.size ?? 0) / 1024)) + 'KB'));
+          list.append(row);
+        }
+      };
+      renderFiles(filesCache);
+      onListFiles?.().then(items => { filesCache = items; if (panel === 'files') renderFiles(items); })
+        .catch(error => { list.replaceChildren(el('p', 'office-flow-empty', error?.message ?? String(error))); });
+    } else if (panel === 'tasks') {
+      panelBox.append(el('h3', 'office-panel-title', '📋 ' + t('任务')));
+      const pending = pendingMentions(threads, messages, principals);
+      if (!pending.length) panelBox.append(el('p', 'office-flow-empty', t('没有待回复的任务，大家都跟上了。')));
+      for (const entry of pending) {
+        const person = principals.find(p2 => p2.id === entry.person_id);
+        const row = el('button', 'office-task-row');
+        row.type = 'button';
+        row.append(el('strong', '', '@' + (person ? displayName(person, me?.id) : entry.person_name) + ' ' + t('未回复')),
+          el('span', '', truncateText(entry.text, 60)),
+          el('small', '', t(relativeTime(entry.at, now))));
+        row.addEventListener('click', () => { if (person) openSheet(person); });
+        panelBox.append(row);
+      }
+      panelBox.append(el('p', 'office-panel-hint', t('点小人可以派新活；这里列的是被 @ 还没回复的。')));
+    } else if (panel === 'ideas') {
+      panelBox.append(el('h3', 'office-panel-title', '💡 ' + t('灵感')));
+      panelBox.append(el('p', 'office-panel-hint', t('点一条填进输入框，改完再发；草稿会自动保留。')));
+      const ideas = [...TASK_TEMPLATES, '帮我看看这个文件', '今天有什么新消息', '把结论整理成清单'];
+      for (const idea of ideas) {
+        const chip = el('button', 'office-idea-chip', t(idea));
+        chip.type = 'button';
+        chip.addEventListener('click', () => {
+          composerInput.value = (composerInput.value && !/\s$/.test(composerInput.value) ? composerInput.value + ' ' : composerInput.value) + t(idea);
+          saveDraft(); syncSendBtn(); setPanel('chat'); composerInput.focus();
+        });
+        panelBox.append(chip);
+      }
+    } else if (panel === 'voice') {
+      panelBox.append(el('h3', 'office-panel-title', '🎤 ' + t('语音')));
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) {
+        panelBox.append(el('p', 'office-panel-hint', t('这个浏览器不支持语音输入，可以用输入法自带的语音转文字。')));
+      } else {
+        const btn = el('button', 'office-voice-btn', t('点一下开始说话'));
+        btn.type = 'button';
+        const status = el('p', 'office-panel-hint', t('说完会自动填进输入框，确认后再发送。'));
+        btn.addEventListener('click', () => {
+          const recognition = new Recognition();
+          recognition.lang = 'zh-CN'; recognition.interimResults = true;
+          btn.disabled = true; btn.textContent = t('正在听…');
+          recognition.onresult = event => {
+            const text = [...event.results].map(result => result[0].transcript).join('');
+            composerInput.value = text; saveDraft(); syncSendBtn();
+          };
+          recognition.onend = () => { btn.disabled = false; btn.textContent = t('点一下开始说话'); if (composerInput.value) setPanel('chat'); };
+          recognition.onerror = () => { status.textContent = t('没听清，再试一次或打字吧。'); };
+          recognition.start();
+        });
+        panelBox.append(btn, status);
+      }
+    }
+  }
+
   const desks = new Map();
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -380,46 +530,106 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     head.append(capsule);
     deskRow = el('div', 'office-desks');
     chatFlow = el('div', 'office-flow');
+    panelBox = el('div', 'office-panel');
+    panelBox.hidden = true;
+    attachBar = el('div', 'office-attach-bar');
+    attachBar.hidden = true;
     const composer = el('form', 'office-composer');
+    const plus = el('button', 'office-plus', '+');
+    plus.type = 'button';
+    plus.setAttribute('aria-label', t('添加附件'));
+    const attachMenu = el('div', 'office-attach-menu');
+    attachMenu.hidden = true;
+    const pickers = [
+      ['📷', '相机', 'image/*', 'environment'],
+      ['🖼️', '照片', 'image/*', null],
+      ['🎬', '视频', 'video/*', null],
+      ['📄', '文件', '*/*', null],
+    ];
+    for (const [icon, label, accept, capture] of pickers) {
+      const item = el('button', 'office-attach-item');
+      item.type = 'button';
+      item.append(el('span', 'office-attach-item-icon', icon), el('small', '', t(label)));
+      const input = el('input');
+      input.type = 'file'; input.accept = accept; input.hidden = true;
+      if (capture) input.setAttribute('capture', capture);
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        input.value = '';
+        attachMenu.hidden = true;
+        if (!file) return;
+        pendingFile = await prepareFile(file);
+        if (pendingFile.size > 1500000) {
+          composerNote.textContent = t('这个文件超过 1.5MB 发不了，压缩一下或发链接吧。');
+          pendingFile = null; showPendingFile(); return;
+        }
+        composerNote.textContent = '';
+        showPendingFile();
+        composerInput.focus();
+      });
+      item.addEventListener('click', () => input.click());
+      attachMenu.append(item, input);
+    }
+    plus.addEventListener('click', () => { attachMenu.hidden = !attachMenu.hidden; });
+    document.addEventListener('click', event => {
+      if (!attachMenu.hidden && !attachMenu.contains(event.target) && event.target !== plus) attachMenu.hidden = true;
+    });
     composerInput = el('input', 'office-composer-input');
     composerInput.placeholder = t('和同事们说点什么…');
     composerInput.setAttribute('aria-label', t('和同事们说点什么…'));
+    composerInput.enterKeyHint = 'send';
+    composerInput.addEventListener('input', () => { saveDraft(); syncSendBtn(); });
     composerBtn = el('button', 'office-composer-send', t('发送'));
     composerBtn.type = 'submit';
-    composer.append(composerInput, composerBtn);
+    composerBtn.disabled = true;
+    composer.append(plus, composerInput, composerBtn);
     composerNote = el('p', 'office-composer-note');
     composerNote.setAttribute('role', 'status');
     composer.addEventListener('submit', async event => {
       event.preventDefault();
       const text = composerInput.value.trim();
-      if (!text) return;
+      if (!text && !pendingFile) return;
       composerBtn.disabled = true;
-      composerNote.textContent = '';
+      composerNote.textContent = pendingFile ? t('正在发送文件…') : '';
       try {
-        if (onSendGroup) await onSendGroup(text);
+        if (pendingFile) {
+          if (!onSendFile) throw new Error(t('文件发送暂未开通'));
+          await onSendFile(pendingFile, text);
+          pendingFile = null; showPendingFile(); filesCache = null;
+        } else if (onSendGroup) await onSendGroup(text);
         composerInput.value = '';
+        saveDraft(); syncSendBtn();
         composerNote.textContent = t('✓ 已发送到群聊');
+        setPanel('chat');
         onTick?.();
       } catch (error) {
         composerNote.textContent = error?.message ?? String(error);
-      } finally { composerBtn.disabled = false; }
+      } finally { syncSendBtn(); }
     });
     const tools = el('div', 'office-toolbar');
-    const toolDefs = [
-      ['💬', '聊天', () => composerInput.focus()],
-      ['📁', '文件', () => { composerInput.value = t('文件：'); composerInput.focus(); }],
-      ['💡', '灵感', () => { composerInput.value = t('灵感：'); composerInput.focus(); }],
-      ['📋', '任务', () => { composerInput.value = '@'; composerInput.focus(); }],
-      ['🎤', '语音', () => { composerNote.textContent = t('语音暂未开通，先打字吧'); }],
-    ];
-    for (const [icon, label, action] of toolDefs) {
-      const btn = el('button', 'office-tool');
+    const toolDefs = [['💬', '聊天', 'chat'], ['📁', '文件', 'files'], ['💡', '灵感', 'ideas'], ['📋', '任务', 'tasks'], ['🎤', '语音', 'voice']];
+    toolBtns = {};
+    for (const [icon, label, id] of toolDefs) {
+      const btn = el('button', 'office-tool' + (id === panel ? ' active' : ''));
       btn.type = 'button';
-      btn.append(el('span', 'office-tool-icon', icon), el('small', '', t(label)));
-      btn.addEventListener('click', action);
+      const badge = el('i', 'office-tool-badge');
+      badge.hidden = true;
+      btn.append(el('span', 'office-tool-icon', icon), el('small', '', t(label)), badge);
+      btn.addEventListener('click', () => setPanel(id));
+      toolBtns[id] = btn;
       tools.append(btn);
     }
-    scene.append(head, deskRow, chatFlow, composer, composerNote, tools);
+    // Keep the composer above the phone keyboard.
+    if (window.visualViewport) {
+      const fit = () => {
+        const gap = window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop;
+        scene.style.paddingBottom = gap > 60 ? (gap + 14) + 'px' : '';
+        if (gap > 60 && panel === 'chat') chatFlow.scrollTop = chatFlow.scrollHeight;
+      };
+      window.visualViewport.addEventListener('resize', fit);
+      window.visualViewport.addEventListener('scroll', fit);
+    }
+    scene.append(head, deskRow, chatFlow, panelBox, attachBar, composer, attachMenu, composerNote, tools);
     built = true;
   }
 
@@ -629,7 +839,9 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const persona = person ? personaFor(person, me?.id) : 'generic';
       const style = personaStyle(persona);
       const row = el('div', 'office-msg' + (item.sender_id === me?.id ? ' office-msg-me' : ''));
-      const avatarBox = el('span', 'office-msg-avatar');
+      const avatarBox = el('button', 'office-msg-avatar');
+      avatarBox.type = 'button';
+      if (person) avatarBox.addEventListener('click', () => openSheet(person));
       if (PERSONA_ASSETS[persona]) {
         const img = el('img', 'office-msg-avatar-img');
         img.src = PERSONA_ASSETS[persona]; img.alt = ''; img.draggable = false; img.loading = 'lazy';
@@ -645,7 +857,20 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const bubble = el('button', 'office-msg-bubble', truncateText(item.text, 220));
       bubble.type = 'button';
       bubble.dataset.userContent = '';
-      bubble.addEventListener('click', () => { if (item.thread_id) onOpenThread?.(item.thread_id); });
+      bubble.title = t('长按复制');
+      let pressTimer = null, copied = false;
+      const copyBubble = async () => {
+        try { await navigator.clipboard.writeText(item.text); copied = true; composerNote.textContent = t('✓ 已复制'); }
+        catch { composerNote.textContent = t('复制失败，长按文字手动复制吧'); }
+      };
+      bubble.addEventListener('pointerdown', () => { copied = false; pressTimer = setTimeout(copyBubble, 550); });
+      for (const name of ['pointerup', 'pointerleave', 'pointercancel']) bubble.addEventListener(name, () => clearTimeout(pressTimer));
+      bubble.addEventListener('contextmenu', event => { event.preventDefault(); copyBubble(); });
+      bubble.addEventListener('click', () => {
+        if (copied) return;
+        if (item.type === 'artifact' && item.content?.url) window.open(item.content.url, '_blank', 'noopener');
+        else if (item.thread_id) onOpenThread?.(item.thread_id);
+      });
       body.append(meta, bubble);
       const hit = pending.find(entry => entry.from_id === item.sender_id && entry.at === item.at);
       if (hit) body.append(el('em', 'office-feed-badge', `@${displayName(principals.find(p => p.id === hit.person_id) ?? { name: hit.person_name }, me?.id)} ${t('未回复')}`));
@@ -699,7 +924,10 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     if (!ordered.length) deskRow.append(el('p', 'office-empty', t('还没有成员，先去联系人页连接你的 Agent。')));
     capsule.textContent = t('在岗 {0}/{1}', awakeCount, ordered.length);
     if (summary) summary.textContent = t('点小人派活、看状态，在下面直接发群消息');
+    restoreDraft();
     renderFlow(lastData);
+    if (panel !== 'chat') renderPanel();
+    updateUnread();
     renderBoard(lastData, awakeCount, ordered.length);
     if (sheetPersonId) renderSheet();
   }

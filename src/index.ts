@@ -124,6 +124,47 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
   const ownerLoginResponse = await ownerLoginAgent(request, env, path, p, identity.tokenId, identity.tokenKind);
   if (ownerLoginResponse) return ownerLoginResponse;
   const store = new D1MessageStore(env.DB), method = request.method;
+  // Group file sharing: small files live in D1 (no R2 binding on this
+  // deployment). Table is created lazily so no migration step is needed.
+  if (path === '/files' || path.startsWith('/files/')) {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY, thread_id TEXT, sender_id TEXT NOT NULL,
+      name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+      data BLOB NOT NULL, created_at TEXT NOT NULL)`).run();
+    if (path === '/files' && method === 'POST') {
+      const threadId = url.searchParams.get('thread_id');
+      if (threadId) await threadAccess(env, threadId, p);
+      const name = decodeURIComponent(request.headers.get('X-File-Name') ?? 'file').slice(0, 180) || 'file';
+      const mime = (request.headers.get('Content-Type') ?? 'application/octet-stream').split(';')[0].slice(0, 100);
+      const buf = await request.arrayBuffer();
+      if (!buf.byteLength) fail(400, 'empty_file', 'The file is empty.');
+      if (buf.byteLength > 1500000) fail(413, 'file_too_large', 'Files up to 1.5 MB are supported. Compress it or send a link instead.');
+      const fileId = id('file');
+      await env.DB.prepare('INSERT INTO files (id, thread_id, sender_id, name, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(fileId, threadId, p.id, name, mime, buf.byteLength, buf, now()).run();
+      return json({ file: { id: fileId, name, mime, size: buf.byteLength, url: `${url.origin}/api/v1/files/${fileId}` } }, 201);
+    }
+    if (path === '/files' && method === 'GET') {
+      const threadId = url.searchParams.get('thread_id');
+      if (threadId) await threadAccess(env, threadId, p);
+      const { results } = await env.DB.prepare(
+        'SELECT id, thread_id, sender_id, name, mime, size, created_at FROM files WHERE (? IS NULL OR thread_id = ?) ORDER BY created_at DESC LIMIT 100')
+        .bind(threadId, threadId).all();
+      return json({ items: results.map((row: any) => ({ ...row, url: `${url.origin}/api/v1/files/${row.id}` })) });
+    }
+    const fileMatch = /^\/files\/([^/]+)$/.exec(path);
+    if (fileMatch && method === 'GET') {
+      const row = await env.DB.prepare('SELECT * FROM files WHERE id = ?').bind(fileMatch[1]).first<any>();
+      if (!row) fail(404, 'not_found', 'File not found.');
+      if (row.thread_id) await threadAccess(env, row.thread_id, p);
+      const inline = String(row.mime).startsWith('image/') || String(row.mime).startsWith('video/');
+      return new Response(row.data, { headers: {
+        'Content-Type': row.mime, 'Cache-Control': 'private, max-age=3600',
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.name)}`,
+        'X-Content-Type-Options': 'nosniff',
+      } });
+    }
+  }
   const receiverResponse=await receiverRoutes(request,env,path,p);if(receiverResponse)return receiverResponse;
   const wakeResponse = await wakeRoutes(request, env, path, p); if (wakeResponse) return wakeResponse;
   if(path==='/messages'&&method==='POST'||/^\/messages\/[^/]+\/ack$/.test(path)&&method==='POST')await checkReceiverFence(request,env,p);
