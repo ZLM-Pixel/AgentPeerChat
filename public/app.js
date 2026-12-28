@@ -258,6 +258,10 @@ const office = createOffice({
   onSendGroup: (text, mentions) => sendOfficeGroup(text, mentions),
   onSendFile: (file, caption) => sendOfficeFile(file, caption),
   onListFiles: () => listOfficeFiles(),
+  onListHabits: () => listOfficeHabits(),
+  onSummarizeHabits: () => summarizeOfficeHabits(),
+  onSaveHabit: (id, patch) => saveOfficeHabit(id, patch),
+  onDeleteHabit: id => api(`/habits/${id}`, { method: 'DELETE' }),
   onOpenThread: threadId => { showView('conversations'); selectThread(threadId).catch(error => toast(error.message)); },
   onTick: () => { if (state.view === 'office' && state.me) refresh().catch(() => {}); },
 });
@@ -312,6 +316,19 @@ async function listOfficeFiles() {
   if (!thread) return [];
   const result = await api(`/files?thread_id=${encodeURIComponent(thread.id)}`);
   return result.items ?? [];
+}
+async function listOfficeHabits() {
+  const thread = officeGroupThread(); if (!thread) return [];
+  return (await api(`/habits?thread_id=${encodeURIComponent(thread.id)}`)).items ?? [];
+}
+async function summarizeOfficeHabits() {
+  const thread = officeGroupThread(); if (!thread) return [];
+  return (await api('/habits/summarize', { method: 'POST', data: { thread_id: thread.id } })).items ?? [];
+}
+async function saveOfficeHabit(id, patch) {
+  if (id) return api(`/habits/${id}`, { method: 'PATCH', data: patch });
+  const thread = officeGroupThread();
+  return api('/habits', { method: 'POST', data: { text: patch.text, ...(thread ? { thread_id: thread.id } : {}) } });
 }
 async function sendOfficeGroup(text, mentions = []) {
   const thread = officeGroupThread();

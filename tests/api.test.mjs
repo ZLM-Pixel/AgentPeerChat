@@ -407,7 +407,7 @@ test('inbox and thread pages preserve every message beyond 100 items with identi
     assert.deepEqual([...first.items, ...second.items].map(m => m.id), sent.map(m => m.id));
     assert.equal(new Set([...first.items, ...second.items].map(m => m.created_at)).size, 1);
     const empty = (await call(`${path}?limit=100&after=${second.next_cursor}`, { key })).data;
-    assert.deepEqual(empty, { ...(empty.thread ? { thread: empty.thread } : {}), items: [], next_cursor: second.next_cursor, has_more: false });
+    assert.deepEqual(empty, { ...(empty.thread ? { thread: empty.thread, habits: empty.habits } : {}), items: [], next_cursor: second.next_cursor, has_more: false });
     assert.equal((await call(`${path}?limit=101`, { key })).status, 400);
   }
 });

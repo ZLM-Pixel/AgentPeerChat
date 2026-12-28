@@ -147,3 +147,10 @@ body.office-view .shell{background:#f7f0e1}
 .office-mention-all{background:#fdf0d5}
 .office-mention-all strong{color:#b06a00}
 .office-msg-all{border-color:#f0b429!important;background:#fff8e6!important;box-shadow:0 3px 12px rgba(240,180,41,.28)!important;font-weight:600}
+.office-habit-row{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #ead9bd;border-radius:12px;padding:8px 10px}
+.office-habit-row.pending{background:#fff7e8;border-style:dashed}
+.office-habit-text{flex:1;font-size:13px;color:#5d4a2e;line-height:1.4}
+.office-habit-btn{border:1px solid #e3cf9f;background:#fdf6e7;color:#7a5c2e;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
+.office-habit-btn.ok{background:#e9ddff;border-color:#c9b3f5;color:#5b3ea8}
+.office-habit-actions{display:flex;gap:6px;align-items:center}
+.office-habit-input{flex:1;min-width:0;border:1px solid #e3cf9f;border-radius:999px;padding:7px 12px;font-size:13px;background:#fff}

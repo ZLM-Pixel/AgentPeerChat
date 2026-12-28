@@ -371,14 +371,14 @@ export function clockTime(at) {
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
-export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onSend, onSendGroup, onSendFile, onListFiles, onOpenThread, onTick }) {
+export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onSend, onSendGroup, onSendFile, onListFiles, onListHabits, onSummarizeHabits, onSaveHabit, onDeleteHabit, onOpenThread, onTick }) {
   let timer = null;
   let built = false;
   let lastData = null;
   let sheetPersonId = null;
   let deskRow = null, chatFlow = null, capsule = null, composerInput = null, composerBtn = null, composerNote = null;
   let panel = 'chat'; // chat | files | ideas | tasks | voice — state kept across switches
-  let panelBox = null, toolBtns = {}, pendingFile = null, attachBar = null, filesCache = null, draftRestoredFor = null;
+  let panelBox = null, toolBtns = {}, pendingFile = null, attachBar = null, filesCache = null, habitsCache = null, draftRestoredFor = null;
   const draftKey = () => 'office-draft:' + (lastData?.me?.id ?? 'me');
   const seenKey = () => 'office-seen:' + (lastData?.me?.id ?? 'me');
   function saveDraft() { try { localStorage.setItem(draftKey(), composerInput?.value ?? ''); } catch {} }
@@ -501,6 +501,55 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
         });
         panelBox.append(chip);
       }
+    } else if (panel === 'habits') {
+      panelBox.append(el('h3', 'office-panel-title', '🧠 ' + t('我的习惯')));
+      panelBox.append(el('p', 'office-panel-hint', t('系统会自动从你的发言里总结习惯，你确认后同事发言会自动调用；群里说「记住：xxx」也会存。')));
+      const list = el('div', 'office-panel-list');
+      panelBox.append(list);
+      const renderHabits = items => {
+        list.replaceChildren();
+        if (!items) { list.append(el('p', 'office-flow-empty', t('正在总结…'))); return; }
+        const pending = items.filter(h => h.status === 'pending');
+        const confirmed = items.filter(h => h.status !== 'pending');
+        if (pending.length) list.append(el('p', 'office-panel-hint', '✨ ' + t('自动总结待确认')));
+        for (const habit of pending) {
+          const row = el('div', 'office-habit-row pending');
+          row.append(el('span', 'office-habit-text', habit.text));
+          const ok = el('button', 'office-habit-btn ok', t('确认')); ok.type = 'button';
+          ok.addEventListener('click', async () => { await onSaveHabit?.(habit.id, { status: 'confirmed' }); habitsCache = null; renderPanel(); });
+          const no = el('button', 'office-habit-btn', t('删除')); no.type = 'button';
+          no.addEventListener('click', async () => { await onDeleteHabit?.(habit.id); habitsCache = null; renderPanel(); });
+          row.append(ok, no); list.append(row);
+        }
+        if (!confirmed.length && !pending.length) list.append(el('p', 'office-flow-empty', t('还没有习惯，多聊聊会自动总结。')));
+        for (const habit of confirmed) {
+          const row = el('div', 'office-habit-row');
+          row.append(el('span', 'office-habit-text', habit.text));
+          const edit = el('button', 'office-habit-btn', t('编辑')); edit.type = 'button';
+          edit.addEventListener('click', async () => {
+            const text = prompt(t('编辑习惯'), habit.text);
+            if (text?.trim()) { await onSaveHabit?.(habit.id, { text: text.trim() }); habitsCache = null; renderPanel(); }
+          });
+          const del = el('button', 'office-habit-btn', t('删除')); del.type = 'button';
+          del.addEventListener('click', async () => { if (confirm(t('删除这条习惯？'))) { await onDeleteHabit?.(habit.id); habitsCache = null; renderPanel(); } });
+          row.append(edit, del); list.append(row);
+        }
+      };
+      renderHabits(habitsCache);
+      onListHabits?.().then(items => { habitsCache = items; if (panel === 'habits') renderHabits(items); })
+        .catch(error => { list.replaceChildren(el('p', 'office-flow-empty', error?.message ?? String(error))); });
+      const actions = el('div', 'office-habit-actions');
+      const sum = el('button', 'office-habit-btn ok', '✨ ' + t('立即总结')); sum.type = 'button';
+      sum.addEventListener('click', async () => { sum.disabled = true; sum.textContent = t('总结中…');
+        try { habitsCache = await onSummarizeHabits?.(); } catch {}
+        if (panel === 'habits') renderPanel(); });
+      const addInput = el('input', 'office-habit-input');
+      addInput.placeholder = t('手动补充一条习惯…');
+      const add = el('button', 'office-habit-btn', t('添加')); add.type = 'button';
+      add.addEventListener('click', async () => { const text = addInput.value.trim(); if (!text) return;
+        await onSaveHabit?.(null, { text }); habitsCache = null; renderPanel(); });
+      actions.append(sum, addInput, add);
+      panelBox.append(actions);
     } else if (panel === 'voice') {
       panelBox.append(el('h3', 'office-panel-title', '🎤 ' + t('语音')));
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -660,7 +709,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       } finally { syncSendBtn(); }
     });
     const tools = el('div', 'office-toolbar');
-    const toolDefs = [['💬', '聊天', 'chat'], ['📁', '文件', 'files'], ['💡', '灵感', 'ideas'], ['📋', '任务', 'tasks'], ['🎤', '语音', 'voice']];
+    const toolDefs = [['💬', '聊天', 'chat'], ['📁', '文件', 'files'], ['💡', '灵感', 'ideas'], ['📋', '任务', 'tasks'], ['🧠', '习惯', 'habits'], ['🎤', '语音', 'voice']];
     toolBtns = {};
     for (const [icon, label, id] of toolDefs) {
       const btn = el('button', 'office-tool' + (id === panel ? ' active' : ''));
