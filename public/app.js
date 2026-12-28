@@ -14,7 +14,7 @@ import { createOffice, chooseThreadFor } from './office.js';
 initLanguage();
 const $ = selector => document.querySelector(selector);
 const appBase = document.querySelector('meta[name="agentpeerchat-base"]')?.content ?? document.querySelector('meta[name="agentgram-base"]')?.content ?? '';
-const state = { me: null, principals: [], threads: [], selected: null, messages: [], members: [], cursor: '0', view: 'conversations', authMode: 'login', modalAction: null, secretOpen: false, inspector: false, chatFilter: 'all', currentThread: null, inviteCode: null, pendingThread: null, pendingWakeAgent: null, wakeNavigation: 0, receiptCounts: new Map(), receivingCheckedAt: 0, presence: new Map(), presenceAt: 0, presenceAttempt: 0 };
+const state = { me: null, principals: [], threads: [], selected: null, messages: [], members: [], cursor: '0', view: 'office', authMode: 'login', modalAction: null, secretOpen: false, inspector: false, chatFilter: 'all', currentThread: null, inviteCode: null, pendingThread: null, pendingWakeAgent: null, wakeNavigation: 0, receiptCounts: new Map(), receivingCheckedAt: 0, presence: new Map(), presenceAt: 0, presenceAttempt: 0 };
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
 const avatarColors = ['#a45767', '#547767', '#526c9c', '#7861a0', '#916c43', '#477e85'];
 function colorAvatar(node, name) { node.style.background = avatarColors[Array.from(name).reduce((n, c) => n + c.codePointAt(0), 0) % avatarColors.length]; }
@@ -144,16 +144,20 @@ function showSecret(title, description, value, extra = '', options = {}) {
 }
 
 async function enter() {
-  state.me = (await api('/me')).principal; $('.skip-link').href = '#conversations';
+  state.me = (await api('/me')).principal; $('.skip-link').href = '#office';
   $('#onboarding').hidden = true; $('#shell').hidden = false; $('#menu-toggle').hidden = false;
   $('#my-name').textContent = state.me.name; $('#my-role').textContent = state.me.kind === 'owner' ? t("拥有者") : t("联系人");
   $('#my-avatar').textContent = state.me.name.slice(0, 1).toUpperCase(); $('#composer-name').textContent = state.me.name;
   document.querySelectorAll('.owner-only').forEach(node => { node.hidden = state.me.kind !== 'owner'; });
   if (state.view === 'receiving' && state.me.kind !== 'owner') showView('conversations');
   composer.identity(state.me.id);notifications.start(state.me);await chatSync.start();browserEvents.start();void pushClient.restore();
-  if(!state.pendingThread&&!state.selected)try{const saved=localStorage.getItem('agentpeerchat.last-thread.'+state.me.id);if(state.threads.some(t=>t.id===saved))state.pendingThread=saved;}catch{}
+  let savedThread=null;
+  if(!state.pendingThread&&!state.selected)try{const saved=localStorage.getItem('agentpeerchat.last-thread.'+state.me.id);if(state.threads.some(t=>t.id===saved))savedThread=saved;}catch{}
   if (state.view === 'receiving' && state.me.kind === 'owner') receivingPage.start();
-  await consumePendingThread();
+  // Office is the home screen: explicit deep links (thread/wake) still win,
+  // otherwise land in the office with the last thread loaded behind it.
+  if (state.pendingThread) await consumePendingThread();
+  else { if (savedThread) { try { await selectThread(savedThread); } catch {} history.replaceState(null,'',location.pathname+location.search+'#view=office'); } showView('office'); }
   await consumePendingWake();
 }
 async function consumePendingWake() {

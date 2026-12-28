@@ -194,3 +194,17 @@ test('personaStyle gives nickname colour and role tag', () => {
   assert.match(clockTime(Date.now()), /^\d{2}:\d{2}$/);
   assert.equal(clockTime(0), '');
 });
+
+test('office is the home screen and PWA start target', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const [app, index, manifest] = await Promise.all([
+    readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'),
+  ]);
+  assert.match(app, /view: 'office'/);
+  assert.match(app, /showView\('office'\)/);
+  assert.match(index, /id="office" class="page office-page">/);
+  assert.match(index, /id="conversations" class="workspace" hidden>/);
+  assert.equal(JSON.parse(manifest).start_url, '/#view=office');
+});
