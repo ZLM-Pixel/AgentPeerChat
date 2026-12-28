@@ -439,7 +439,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     if (b.thread_id !== undefined && b.to !== undefined) fail(400, 'invalid_destination', 'Use thread_id or to, not both.');
     const destination = b.thread_id !== undefined ? str(b.thread_id, 'thread_id', 80) : ids(b.to, 'to');
     const replyTo = b.reply_to == null ? undefined : str(b.reply_to, 'reply_to', 80);
-    const mentions = b.mentions === undefined ? [] : Array.isArray(b.mentions) && !b.mentions.length ? [] : [...new Set(ids(b.mentions, 'mentions'))].sort();
+    let mentions = b.mentions === undefined ? [] : Array.isArray(b.mentions) && !b.mentions.length ? [] : [...new Set(ids(b.mentions, 'mentions'))].sort();
     if (mentions.length && typeof destination !== 'string') fail(400, 'invalid_mentions', 'Mentions require an existing conversation.');
     if (replyTo && typeof destination !== 'string') fail(400, 'invalid_destination', 'Replies require thread_id.');
     // Keep legacy hashes unchanged when no reply relationship was supplied.
@@ -468,6 +468,9 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       if (!members.some(m => m.id === p.id) && members.length >= 32) fail(409, 'member_limit', 'This thread already has 32 participants.');
       recipients = members.filter(m => m.id !== p.id && m.active).map(m => m.id);
       if (mentions.length) {
+        // '@所有人' arrives as the sentinel 'all' and expands to every
+        // other active member, so each agent gets a pending delivery.
+        if (mentions.includes('all')) mentions = [...recipients].sort();
         if (mentions.some(target => !recipients.includes(target))) fail(400, 'invalid_mentions', 'Mention active members of this conversation other than yourself.');
         recipients = mentions;
       }

@@ -10,6 +10,20 @@ export function officePeriod(date = new Date()) {
   return { id: 'night', label: '夜班办公室', icon: '🌙' };
 }
 
+// Mentions for the office composer: '@所有人'/'@all' -> ['all'] (server
+// expands to every active member), plus individually named members.
+export function officeMentions(text, principals = [], meId = null) {
+  const value = String(text ?? '');
+  const found = [];
+  if (/(?:^|\s)@(?:所有人|all)(?=$|[\s.,!?，。！？:：;；])/iu.test(value)) found.push('all');
+  for (const person of principals) {
+    if (!person?.name || person.id === meId || person.active === 0 || person.active === false) continue;
+    const name = person.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp('(?:^|\\s)@' + name + '(?=$|[\\s.,!?，。！？:：;；])', 'iu').test(value)) found.push(person.id);
+  }
+  return [...new Set(found)];
+}
+
 export function truncateText(text, max = 42) {
   const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
   const chars = Array.from(clean);
@@ -578,7 +592,46 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     composerInput.placeholder = t('和同事们说点什么…');
     composerInput.setAttribute('aria-label', t('和同事们说点什么…'));
     composerInput.enterKeyHint = 'send';
-    composerInput.addEventListener('input', () => { saveDraft(); syncSendBtn(); });
+    const mentionMenu = el('div', 'office-mention-menu');
+    mentionMenu.hidden = true;
+    const hideMentions = () => { mentionMenu.hidden = true; };
+    const showMentions = () => {
+      const caret = composerInput.selectionStart ?? composerInput.value.length;
+      const match = /(?:^|\s)@([^@\n]{0,40})$/u.exec(composerInput.value.slice(0, caret));
+      if (!match || !lastData) { hideMentions(); return; }
+      const query = match[1].trim().toLocaleLowerCase();
+      const people = (lastData.principals ?? []).filter(person =>
+        person.id !== lastData.me?.id && person.active !== 0 && person.active !== false &&
+        person.name.toLocaleLowerCase().includes(query));
+      const options = [];
+      if ('所有人'.includes(query) || 'all'.startsWith(query)) options.push({ id: 'all', name: t('所有人'), hint: t('通知全员') });
+      for (const person of people) options.push({ id: person.id, name: person.name, hint: person.kind === 'agent' ? t('Agent') : t('Member') });
+      if (!options.length) { hideMentions(); return; }
+      const at = composerInput.value.slice(0, caret).lastIndexOf('@');
+      mentionMenu.replaceChildren(el('div', 'office-mention-heading', t('Mention a member')));
+      for (const option of options.slice(0, 12)) {
+        const item = el('button', 'office-mention-item' + (option.id === 'all' ? ' office-mention-all' : ''));
+        item.type = 'button';
+        item.append(el('span', 'office-mention-avatar', option.id === 'all' ? '📣' : Array.from(option.name)[0]),
+          el('strong', '', option.name), el('small', '', option.hint));
+        item.addEventListener('mousedown', event => event.preventDefault());
+        item.addEventListener('click', () => {
+          const insertion = '@' + option.name + ' ';
+          composerInput.value = composerInput.value.slice(0, at) + insertion + composerInput.value.slice(caret);
+          hideMentions(); saveDraft(); syncSendBtn(); composerInput.focus();
+          const pos = at + insertion.length;
+          composerInput.setSelectionRange(pos, pos);
+        });
+        mentionMenu.append(item);
+      }
+      mentionMenu.hidden = false;
+    };
+    composerInput.addEventListener('input', () => { saveDraft(); syncSendBtn(); showMentions(); });
+    composerInput.addEventListener('click', showMentions);
+    composerInput.addEventListener('keydown', event => { if (event.key === 'Escape') hideMentions(); });
+    document.addEventListener('pointerdown', event => {
+      if (!mentionMenu.hidden && !mentionMenu.contains(event.target) && event.target !== composerInput) hideMentions();
+    });
     composerBtn = el('button', 'office-composer-send', t('发送'));
     composerBtn.type = 'submit';
     composerBtn.disabled = true;
@@ -596,7 +649,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
           if (!onSendFile) throw new Error(t('文件发送暂未开通'));
           await onSendFile(pendingFile, text);
           pendingFile = null; showPendingFile(); filesCache = null;
-        } else if (onSendGroup) await onSendGroup(text);
+        } else if (onSendGroup) await onSendGroup(text, officeMentions(text, lastData?.principals ?? [], lastData?.me?.id));
         composerInput.value = '';
         saveDraft(); syncSendBtn();
         composerNote.textContent = t('✓ 已发送到群聊');
@@ -629,7 +682,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       window.visualViewport.addEventListener('resize', fit);
       window.visualViewport.addEventListener('scroll', fit);
     }
-    scene.append(head, deskRow, chatFlow, panelBox, attachBar, composer, attachMenu, composerNote, tools);
+    scene.append(head, deskRow, chatFlow, panelBox, attachBar, mentionMenu, composer, attachMenu, composerNote, tools);
     built = true;
   }
 
@@ -854,7 +907,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       nick.style.color = style.color;
       nick.dataset.userContent = '';
       meta.append(nick, el('span', 'office-msg-role', t(style.role)), el('time', 'office-msg-time', clockTime(item.at)));
-      const bubble = el('button', 'office-msg-bubble', truncateText(item.text, 220));
+      const bubble = el('button', 'office-msg-bubble' + (/(?:^|\s)@所有人(?=$|[\s.,!?，。！？:：;；])/u.test(item.text) ? ' office-msg-all' : ''), truncateText(item.text, 220));
       bubble.type = 'button';
       bubble.dataset.userContent = '';
       bubble.title = t('长按复制');

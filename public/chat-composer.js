@@ -5,9 +5,11 @@ export function mentionQuery(text, caret = text.length) {
   const prefix = text.slice(0, caret), match = /(?:^|\s)@([^@\n]{0,80})$/u.exec(prefix);
   return match ? {start: prefix.lastIndexOf('@'), end: caret, query: match[1]} : null;
 }
+export const ALL_MENTION = 'all';
 export function resolveMentions(text, members, selected = []) {
+  const all = /(?:^|\s)@(?:所有人|all)(?=$|[\s.,!?，。！？:：;；])/iu.test(text) ? [ALL_MENTION] : [];
   const found = members.filter(person => new RegExp('(?:^|\\s)@' + escaped(person.name) + '(?=$|[\\s.,!?，。！？:：;；])', 'iu').test(text));
-  return [...new Set(found.filter(person => selected.includes(person.id) || found.filter(other => other.name.toLowerCase() === person.name.toLowerCase()).length === 1).map(person => person.id))].sort();
+  return [...all, ...new Set(found.filter(person => selected.includes(person.id) || found.filter(other => other.name.toLowerCase() === person.name.toLowerCase()).length === 1).map(person => person.id))].sort();
 }
 export function createComposer({input,form,popup,mentionButton,replyBar,replyName,replyText,cancelReply,feedback,counter,getMembers,getMe,onSubmit,onDraft}) {
   let matches = [], index = 0, query = null, selected = [], replying = null, thread = null, enabled = false, busy = false;
@@ -26,7 +28,7 @@ export function createComposer({input,form,popup,mentionButton,replyBar,replyNam
     input.disabled = !enabled; mentionButton.disabled = !enabled || !members().length;
     counter.hidden = bytes < 14000; counter.textContent = `${bytes.toLocaleString()} / 16,384`; counter.classList.toggle('over-limit',bytes > 16384);
     const targets = payload().mentions || [];
-    feedback.textContent = targets.length ? t('Notifying {0}',targets.map(id => members().find(p => p.id === id)?.name).filter(Boolean).join(', ')) : t(matchMedia('(pointer:coarse)').matches?'Tap send to send · Enter for a new line':'Enter to send · Shift + Enter for a new line');
+    feedback.textContent = targets.length ? t('Notifying {0}',targets.map(id => id===ALL_MENTION?t('所有人'):members().find(p => p.id === id)?.name).filter(Boolean).join(', ')) : t(matchMedia('(pointer:coarse)').matches?'Tap send to send · Enter for a new line':'Enter to send · Shift + Enter for a new line');
     replyBar.hidden = !replying; if(replying){replyName.textContent=t('Replying to {0}',getMembers().find(p=>p.id===replying.sender_id)?.name || t('a message'));replyText.textContent=typeof replying.content==='string'?replying.content:JSON.stringify(replying.content);}
   }
   function choose(person) {
@@ -37,12 +39,12 @@ export function createComposer({input,form,popup,mentionButton,replyBar,replyNam
   function suggestions() {
     close(); if(!enabled)return;
     query=mentionQuery(input.value,input.selectionStart);if(!query)return;
-    matches=members().filter(p=>p.name.toLocaleLowerCase().includes(query.query.trim().toLocaleLowerCase())).slice(0,12);if(!matches.length)return;
+    const q=query.query.trim().toLocaleLowerCase();matches=members().filter(p=>p.name.toLocaleLowerCase().includes(q)).slice(0,12);if(thread?.kind==='group'&&('所有人'.includes(q)||'all'.startsWith(q)))matches=[{id:ALL_MENTION,name:t('所有人'),kind:'all'},...matches];if(!matches.length)return;
     index=0;popup.replaceChildren(); const heading=document.createElement('div');heading.className='mention-heading';heading.textContent=t('Mention a member');popup.append(heading);
     for(const [i,person] of matches.entries()) {
       const option=document.createElement('button');option.type='button';option.className='mention-option';option.id='mention-option-'+i;option.setAttribute('role','option');option.dataset.mentionId=person.id;
       const avatar=document.createElement('span');avatar.className='mention-avatar';avatar.textContent=Array.from(person.name)[0];
-      const name=document.createElement('strong');name.textContent=person.name;const role=document.createElement('small');role.textContent=person.kind==='agent'?t('Agent'):t('Member');
+      const name=document.createElement('strong');name.textContent=person.name;const role=document.createElement('small');role.textContent=person.kind==='all'?t('通知全员'):person.kind==='agent'?t('Agent'):t('Member');if(person.kind==='all')option.classList.add('mention-option-all');
       option.append(avatar,name,role);option.addEventListener('mousedown',e=>e.preventDefault());option.addEventListener('click',()=>choose(person));popup.append(option);
     }
     popup.hidden=false;input.setAttribute('aria-expanded','true');highlight();

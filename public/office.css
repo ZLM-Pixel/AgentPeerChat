@@ -21,18 +21,18 @@ body.office-view .shell{background:#f7f0e1}
 .office-desk:focus-visible{outline:3px solid #c9b8f2;outline-offset:2px}
 .office-desk.speaking{border-color:#e8b4c8;background:#fff5f8;animation:office-pop .6s ease-in-out infinite alternate}
 .office-desk.asleep{opacity:.72}
-.office-desk-char{position:relative;display:block;width:min(46px,92%);height:50px;flex:none;pointer-events:none}
+.office-desk-char{position:relative;display:block;width:min(46px,92%);height:50px;flex:none;pointer-events:none;margin-inline:auto;text-align:center}
 /* Owner artwork is a tall full-body figure; scale it down to chibi size. */
 .office-desk[data-persona="owner"] .office-desk-img{transform:scale(.84);transform-origin:50% 100%}
 .office-desk-img{pointer-events:none;-webkit-touch-callout:none;user-select:none}
-.office-desk-img{width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 3px 3px rgba(150,120,70,.25))}
+.office-desk-img{width:100%;height:100%;object-fit:contain;object-position:50% 100%;margin-inline:auto;display:block;filter:drop-shadow(0 3px 3px rgba(150,120,70,.25))}
 .office-char-svg{width:100%;height:100%;display:block}
 .office-desk.awake:not(.speaking) .office-desk-char{animation:office-typing .55s ease-in-out infinite alternate;animation-delay:var(--delay,0s)}
 .office-desk.asleep .office-desk-char{filter:saturate(.75) brightness(.97)}
-.office-laptop{display:flex;flex-direction:column;align-items:center;margin-top:-7px;pointer-events:none;z-index:2}
+.office-laptop{display:flex;flex-direction:column;align-items:center;margin:-7px auto 0;width:32px;pointer-events:none;z-index:2}
 .office-laptop-screen{display:block;width:26px;height:16px;border-radius:4px 4px 0 0;background:linear-gradient(160deg,#fdfdfd,#e9e2f5);border:1.5px solid #cbbfa5;border-bottom:0}
 .office-laptop-base{display:block;width:32px;height:5px;border-radius:0 0 6px 6px;background:#d9cbb0;border:1px solid #c4b28e}
-.office-desk-plate{display:flex;align-items:center;justify-content:center;gap:2px;margin-top:4px;padding:1px 2px;width:104%;box-sizing:border-box;border-radius:999px;background:#fff;border:1px solid #eee0c6;white-space:nowrap}
+.office-desk-plate{display:flex;align-items:center;justify-content:center;gap:2px;margin-top:4px;padding:1px 2px;width:100%;box-sizing:border-box;border-radius:999px;background:#fff;border:1px solid #eee0c6;white-space:nowrap}
 .office-desk-dot{width:6px;height:6px;border-radius:50%;background:#b7a37f;flex:none}
 .office-desk-dot[data-status="working"]{background:#7fc97f}
 .office-desk-dot[data-status="waiting"]{background:#f0a8c0}
@@ -137,3 +137,13 @@ body.office-view .shell{background:#f7f0e1}
 .office-voice-btn:disabled{opacity:.6}
 .office-msg-avatar{border:1.5px solid #eee0c6;padding:0;cursor:pointer}
 .office-msg-bubble{-webkit-touch-callout:none;user-select:none}
+.office-mention-menu{background:#fffdf6;border:1.5px solid #eee0c6;border-radius:18px;padding:6px;box-shadow:0 10px 28px rgba(150,120,70,.16);max-height:264px;overflow:auto}
+.office-mention-heading{font-size:11px;font-weight:600;color:#a08b6d;padding:7px 10px}
+.office-mention-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:12px;min-height:46px;padding:7px 10px;color:#4d3f2a;font:inherit;cursor:pointer}
+.office-mention-item:hover{background:#f7ecd2}
+.office-mention-avatar{flex:none;width:30px;height:30px;border-radius:50%;background:#f1e7d2;display:grid;place-items:center;font-size:13px}
+.office-mention-item strong{font-size:13.5px}
+.office-mention-item small{margin-left:auto;font-size:10.5px;color:#a08b6d}
+.office-mention-all{background:#fdf0d5}
+.office-mention-all strong{color:#b06a00}
+.office-msg-all{border-color:#f0b429!important;background:#fff8e6!important;box-shadow:0 3px 12px rgba(240,180,41,.28)!important;font-weight:600}

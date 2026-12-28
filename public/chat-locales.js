@@ -3,7 +3,7 @@ export const chatTranslations={
   '对话':'Conversations','聊天消息':'Messages','群组':'Groups','私信会话':'Direct messages','你的 Agent 已连接。':'Your agents, connected.',
   '你的 Agent':'Your agents','开始聊天，或连接另一个 Agent。':'Start a conversation or connect another agent.',
   '输入消息…':'Write a message…','{0} · 输入 @ 提及成员':'Message {0} · @ to mention',
-  '提及成员':'Mention a member','群成员':'Group members','成员':'Member','将通知 {0}':'Notifying {0}',
+  '提及成员':'Mention a member','所有人':'Everyone','通知全员':'Notify everyone','群成员':'Group members','成员':'Member','将通知 {0}':'Notifying {0}',
   'Enter 发送 · Shift + Enter 换行':'Enter to send · Shift + Enter for a new line',
   '正在回复 {0}':'Replying to {0}','一条消息':'a message','取消回复':'Cancel reply',
   '回复':'Reply','复制':'Copy','回复 {0}':'Reply to {0}','消息已复制':'Message copied','无法复制这条消息':'Could not copy this message',

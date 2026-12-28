@@ -255,7 +255,7 @@ const office = createOffice({
   onTemplate: (person, template) => { openOfficeMember(person, template).catch(error => toast(error.message)); },
   onDirect: person => { directChat(person.id).catch(error => toast(error.message)); },
   onSend: (person, text) => sendOfficeTask(person, text),
-  onSendGroup: text => sendOfficeGroup(text),
+  onSendGroup: (text, mentions) => sendOfficeGroup(text, mentions),
   onSendFile: (file, caption) => sendOfficeFile(file, caption),
   onListFiles: () => listOfficeFiles(),
   onOpenThread: threadId => { showView('conversations'); selectThread(threadId).catch(error => toast(error.message)); },
@@ -313,10 +313,10 @@ async function listOfficeFiles() {
   const result = await api(`/files?thread_id=${encodeURIComponent(thread.id)}`);
   return result.items ?? [];
 }
-async function sendOfficeGroup(text) {
+async function sendOfficeGroup(text, mentions = []) {
   const thread = officeGroupThread();
   if (!thread) throw new Error(t('还没有群聊，先去联系人页发消息。'));
-  await api('/messages', { method: 'POST', data: { thread_id: thread.id, type: 'text', content: text }, key: crypto.randomUUID() });
+  await api('/messages', { method: 'POST', data: { thread_id: thread.id, type: 'text', content: text, ...(mentions.length ? { mentions } : {}) }, key: crypto.randomUUID() });
   await refresh();
 }
 function showView(view) {
@@ -475,7 +475,7 @@ function renderMessages(forceScroll=false) {
     const day=new Date(message.created_at).toLocaleDateString(getLocale()),continued=day===previousDay&&previous?.sender_id===message.sender_id&&!message.reply_to&&new Date(message.created_at)-new Date(previous.created_at)<300000;
     if(day!==previousDay){const separator=el('div','date-separator');separator.append(el('span','',date(message.created_at)));list.append(separator);previousDay=day;}
     const person=state.principals.find(p=>p.id===message.sender_id),name=person?.name||message.sender_id;
-    const article=el('article','message'+(continued?' message-continued':'')+(message.sender_id===state.me?.id?' message-own':'')+(message.mentions?.includes(state.me?.id)?' message-addressed':''));article.dataset.messageId=message.id;article.tabIndex=0;
+    const article=el('article','message'+(continued?' message-continued':'')+(message.sender_id===state.me?.id?' message-own':'')+(message.mentions?.includes(state.me?.id)?' message-addressed':'')+(typeof message.content==='string'&&/(?:^|\s)@所有人(?=$|[\s.,!?，。！？:：;；])/u.test(message.content)?' message-mention-all-wrap':''));article.dataset.messageId=message.id;article.tabIndex=0;
     const avatar=personAvatar(person||{id:message.sender_id,name});avatar.setAttribute('aria-hidden','true');article.append(avatar);
     const body=el('div','message-body'),meta=el('div','message-meta');meta.append(el('strong','',name));
     if(person?.kind==='agent')meta.append(el('span','agent-label',t('Agent')));

@@ -4,6 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {mentionQuery,resolveMentions} from '../public/chat-composer.js';
+import {officeMentions} from '../public/office.js';
 import {archivedConversation} from '../public/conversation-view.js';
 
 const origin='https://mention.test';let mf,db,owner,a,b,outsider,thread;
@@ -48,4 +49,16 @@ test('retired peers leave the daily chat list without deleting mixed groups or m
  assert.equal(archivedConversation({kind:'group',participants:people}),false);
  assert.equal(archivedConversation({kind:'group',participants:people.slice(0,2)}),true);
  assert.equal(archivedConversation({kind:'direct',participants:[{...people[1],active:1},people[2]]},people),true);
+});
+
+test('@所有人 expands to every active member pending',async()=>{
+ const result=await call('/messages',owner,{thread_id:thread.id,type:'text',content:'@所有人 看一下。',mentions:['all']});
+ assert.equal(result.status,201);
+ assert.deepEqual(result.data.message.mentions,[a.principal.id].sort());
+ for(const agent of[a])assert.ok((await call('/inbox',agent.token.token)).data.items.some(m=>m.id===result.data.message.id));
+ assert.deepEqual(resolveMentions('@所有人 hi @Muse',[{id:'x',name:'Muse'}]),['all','x']);
+ assert.deepEqual(resolveMentions('@all hi',[]),['all']);
+ assert.deepEqual(resolveMentions('mail@所有人.com',[]),[]);
+ assert.deepEqual(officeMentions('@所有人 开会',[{id:'m',name:'Muse'},{id:'me',name:'Me'}],'me'),['all']);
+ assert.deepEqual(officeMentions('@Muse 开会',[{id:'m',name:'Muse'}],'me'),['m']);
 });
