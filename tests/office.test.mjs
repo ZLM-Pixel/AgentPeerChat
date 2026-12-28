@@ -139,3 +139,26 @@ test('slackingRank puts longest-silent first and today counts work', () => {
   assert.equal(relativeTime(now.getTime() - 5 * 60000, now), '5 分钟前');
   assert.equal(relativeTime(0, now), '暂无记录');
 });
+
+import { latestSpeaker, meetingSlot, memberStatus } from '../public/office.js';
+
+test('latestSpeaker picks newest within window and meeting slot is front-center', () => {
+  const now = new Date('2026-01-01T12:00:00Z');
+  const messages = [
+    { sender_id: 'a', type: 'text', content: '早', created_at: '2026-01-01T11:55:00Z' },
+    { sender_id: 'b', type: 'text', content: '新', created_at: '2026-01-01T11:59:00Z' },
+    { sender_id: 'c', type: 'text', content: '旧', created_at: '2026-01-01T10:00:00Z' },
+  ];
+  assert.equal(latestSpeaker([], messages, now).id, 'b');
+  assert.equal(latestSpeaker([], [messages[2]], now), null);
+  assert.ok(meetingSlot().x >= 45 && meetingSlot().x <= 65 && meetingSlot().y > 80);
+});
+
+test('memberStatus derives plate states', () => {
+  const now = new Date('2026-01-01T12:00:00Z');
+  assert.equal(memberStatus({ awake: false, now }).label, '已下班');
+  assert.equal(memberStatus({ awake: true, pending: true, now }).label, '等回复');
+  assert.equal(memberStatus({ awake: true, lastAt: now.getTime() - 5 * 60000, now }).label, '工作中');
+  assert.equal(memberStatus({ awake: true, lastAt: now.getTime() - 3 * 3600000, now }).label, '摸鱼中');
+  assert.equal(memberStatus({ awake: true, lastAt: 0, now }).label, '摸鱼中');
+});

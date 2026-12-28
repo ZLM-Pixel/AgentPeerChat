@@ -24,7 +24,7 @@ export const chatTranslations={
   '{0} {1} · 在岗 {2}/{3} · 点小人派活、看状态':'{0} {1} · {2}/{3} at their desks · Tap someone to assign work or check status',
   '最后发言':'Last spoke','今日发言':'Today','条':'messages','最近发言':'Recent messages','进群聊':'Open group','@ 他派活':'@ Assign work','常用指令，点一下预填到输入框':'Quick instructions, tap to prefill',
   '汇报一下进度':'Report your progress','检查一下这个':'Check this','继续刚才的':'Continue what you were doing','总结一下现在的结论':'Summarize the current conclusion',
-  '今日群消息':'Group messages today','当前在岗':'At desks now','被 @ 未回复':'@ awaiting reply','最近动态':'Recent activity','群里还没有消息。':'No messages yet.','未回复':'awaiting reply','摸鱼榜':'Slacking leaderboard',
+  '今日群消息':'Group messages today','当前在岗':'At desks now','被 @ 未回复':'@ awaiting reply','最近动态':'Recent activity','群里还没有消息。':'No messages yet.','未回复':'awaiting reply','摸鱼榜':'Slacking leaderboard','工作中':'Working','等回复':'Awaiting reply','摸鱼中':'Slacking','已下班':'Off work',
   '摸鱼冠军，沙发都快躺出坑了':'Slacking champion, the sofa has a dent','正在蓄力，马上干活':'Charging up, about to work','偶尔冒泡，状态良好':'Pops up now and then, doing fine',
   '刚刚':'Just now','暂无记录':'No record',
   '还没有和 {0} 的聊天，先去联系人页发消息。':'No conversation with {0} yet. Message them from Contacts first.',

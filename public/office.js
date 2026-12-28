@@ -307,6 +307,27 @@ export function relativeTime(at, now = new Date()) {
   return `${Math.floor(hours / 24)} 天前`;
 }
 
+// Most recent speaker within the speaking window walks to the meeting table.
+export function latestSpeaker(threads = [], messages = [], now = new Date(), windowMs = 10 * 60 * 1000) {
+  const latest = latestMessageBySender(threads, messages);
+  let best = null;
+  for (const [id, entry] of latest) {
+    if (now.getTime() - entry.at <= windowMs && (!best || entry.at > best.at)) best = { id, at: entry.at, text: entry.text };
+  }
+  return best;
+}
+
+export function meetingSlot() { return { x: 56, y: 92, h: 38, scale: 1.1, row: 'front' }; }
+
+// Status plate derivation, consistent with pendingMentions + slackingRank data:
+// offline -> 已下班, @-pending -> 等回复, spoke within 30m -> 工作中, else 摸鱼中.
+export function memberStatus({ awake, pending = false, lastAt = 0, now = new Date() } = {}) {
+  if (!awake) return { id: 'off', label: '已下班', icon: '💤' };
+  if (pending) return { id: 'waiting', label: '等回复', icon: '⏳' };
+  if (lastAt && now.getTime() - lastAt <= 30 * 60 * 1000) return { id: 'working', label: '工作中', icon: '●' };
+  return { id: 'slacking', label: '摸鱼中', icon: '🐟' };
+}
+
 export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onOpenThread, onTick }) {
   let timer = null;
   let built = false;
@@ -393,6 +414,11 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
         strip.loading = 'lazy';
         wrap.append(strip);
         actor.char.replaceChildren(img, wrap);
+      } else if (persona === 'codex' || persona === 'doubao') {
+        const keys = el('span', 'office-typing-keys');
+        keys.setAttribute('aria-hidden', 'true');
+        keys.append(el('i'), el('i'), el('i'), el('i'));
+        actor.char.replaceChildren(img, keys);
       } else actor.char.replaceChildren(img);
     } else {
       actor.char.innerHTML = characterSvg(persona);
@@ -559,6 +585,8 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     const members = principals.filter(person => person.active !== 0 && person.active !== false);
     const ordered = [...members].sort((a, b) => (b.id === me?.id) - (a.id === me?.id));
     const latest = latestMessageBySender(threads, messages);
+    const speaker = latestSpeaker(threads, messages, now);
+    const pendingIds = new Set(pendingMentions(threads, messages, principals).map(entry => entry.person_id));
     const seen = new Set();
     let awakeCount = 0;
     let sleeperIndex = 0;
@@ -576,25 +604,32 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const actor = ensureActor(person);
       setCharacter(actor, personaFor(person, me?.id));
       actor.plateName.textContent = person.id === me?.id ? person.name + t('（我）') : person.name;
-      actor.plateState.textContent = awake ? `● ${t(status.label)}` : `💤 ${t(status.label)}`;
-      actor.plate.classList.toggle('awake', awake);
       const last = latest.get(person.id);
-      const speaking = Boolean(last && now.getTime() - last.at < 10 * 60 * 1000);
+      const member = memberStatus({ awake, pending: pendingIds.has(person.id), lastAt: last?.at ?? 0, now });
+      actor.plateState.textContent = `${member.icon} ${t(member.label)}`;
+      actor.plate.dataset.status = member.id;
+      actor.node.dataset.status = member.id;
+      actor.plate.classList.toggle('awake', awake);
+      const speaking = Boolean(speaker && speaker.id === person.id && awake);
       actor.bubble.textContent = last ? truncateText(last.text, 30) : t(awake ? '在岗中' : '休息中');
       actor.bubble.classList.toggle('office-bubble-empty', !last);
       if (last?.created_at) actor.bubble.title = new Date(last.created_at).toLocaleString();
       else actor.bubble.removeAttribute('title');
       actor.node.classList.toggle('awake', awake);
       actor.node.classList.toggle('asleep', !awake);
-      actor.node.classList.toggle('speaking', speaking && awake);
+      actor.node.classList.toggle('speaking', speaking);
+      actor.node.classList.toggle('presenting', speaking);
+      const watching = Boolean(speaker && awake && !speaking);
+      actor.node.classList.toggle('watching', watching);
+      if (watching) actor.node.style.setProperty('--look', slot.x < meetingSlot().x ? '1' : '-1');
       actor.node.style.setProperty('--delay', `${(index * 0.37) % 2.4}s`);
       actor.node.setAttribute('aria-label', `${person.name} · ${t(status.label)}`);
       actor.node.title = person.kind === 'agent' ? presenceLabel(person) : person.name;
-      const pos = awake ? slot : sofaSlot(sleeperIndex++, sleeperTotal);
+      const pos = !awake ? sofaSlot(sleeperIndex++, sleeperTotal) : speaking ? meetingSlot() : slot;
       actor.node.style.left = pos.x + '%';
       actor.node.style.top = pos.y + '%';
       actor.node.style.height = pos.h + '%';
-      actor.node.style.zIndex = awake ? Math.round(pos.y) : 35;
+      actor.node.style.zIndex = speaking ? 95 : awake ? Math.round(pos.y) : 35;
       if (personaFor(person, me?.id) === 'generic' && avatar && !actor.chip) {
         const chip = avatar(person);
         chip.classList.add('office-chip');
