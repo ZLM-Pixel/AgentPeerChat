@@ -51,7 +51,7 @@ test('isAwake treats polling agents as awake and offline as asleep', () => {
   assert.equal(isAwake({ id: 'me', kind: 'owner' }, 'offline', 'me'), true);
 });
 
-import { personaFor, characterSvg, deskSlot, sofaSlot } from '../public/office.js';
+import { personaFor, characterSvg, deskSlot, sofaSlot, personaSlot } from '../public/office.js';
 
 test('personaFor maps known members to signature characters', () => {
   assert.equal(personaFor({ id: 'me', kind: 'owner', name: 'luming zhang' }, 'me'), 'owner');
@@ -84,17 +84,25 @@ test('desk and sofa slots stay inside the scene', () => {
   assert.ok(deskSlot(1, 6).scale < deskSlot(0, 6).scale); // back row smaller
   assert.ok(sofaSlot(0, 1).x < 40); // lounge sofa is bottom-left in the artwork
   assert.ok(sofaSlot(0, 3).x < sofaSlot(1, 3).x && sofaSlot(1, 3).x < sofaSlot(2, 3).x);
-  assert.ok(sofaSlot(2, 3).y > 80); // lounge at the bottom
+  assert.ok(sofaSlot(2, 3).y > 75 && sofaSlot(2, 3).y <= 90); // lounge sofa in the public area
+  // fixed colour zones: gemini lavender left, deepseek misty blue, codex grey-blue right
+  assert.ok(personaSlot('gemini').x < personaSlot('deepseek').x);
+  assert.ok(personaSlot('deepseek').x < personaSlot('muse').x);
+  assert.ok(personaSlot('muse').x < personaSlot('codex').x);
+  assert.ok(personaSlot('owner').y > personaSlot('codex').y); // owner in the public area
 });
 
-import { recentActivity, pendingMentions, slackingRank, todayMessageCount, memberTodayCount, relativeTime, PERSONA_ASSETS, OFFICE_BG, TASK_TEMPLATES } from '../public/office.js';
+import { recentActivity, pendingMentions, slackingRank, todayMessageCount, memberTodayCount, relativeTime, PERSONA_ASSETS, PERSONA_WORK_ASSETS, OFFICE_BG, OFFICE_BG_BY_PERIOD, TASK_TEMPLATES } from '../public/office.js';
 
 test('persona assets point at generated office artwork', () => {
-  assert.equal(OFFICE_BG, '/office-assets/office-bg.svg');
+  assert.equal(OFFICE_BG, '/office-assets/office-bg-sunny.svg');
   for (const persona of ['owner', 'muse', 'doubao', 'deepseek', 'gemini', 'codex']) {
     assert.equal(PERSONA_ASSETS[persona], `/office-assets/${persona}.svg`);
   }
   assert.ok(TASK_TEMPLATES.length >= 3);
+  assert.equal(OFFICE_BG_BY_PERIOD.sunset, '/office-assets/office-bg-sunset.svg');
+  assert.equal(OFFICE_BG_BY_PERIOD.night, '/office-assets/office-bg-cyber.svg');
+  for (const persona of ['deepseek', 'gemini', 'codex']) assert.equal(PERSONA_WORK_ASSETS[persona], `/office-assets/${persona}-work.svg`);
 });
 
 test('recentActivity merges and dedupes thread and loaded messages', () => {

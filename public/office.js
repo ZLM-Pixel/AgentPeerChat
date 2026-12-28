@@ -78,30 +78,44 @@ export function personaFor(person, meId = null) {
   return 'generic';
 }
 
-// Desk slots in scene coordinates (percent). The viewer (first) sits at the
-// front-center boss desk; the rest fill the back row, then the front sides.
+// Desk slots in scene coordinates (percent), matched to the generated
+// office artwork: four colour-zoned workstations across the top (lavender,
+// misty blue, warm cream, pale grey-blue), the owner by the meeting table
+// and doubao in the lounge. Known personas get fixed zones so each member
+// keeps their colour area; unknown members fill the generic slots.
 const DESK_SLOTS = [
-  { x: 43, y: 81, h: 30, scale: 1.08, row: 'front' },
-  { x: 28, y: 62, h: 20.5, scale: 0.78, row: 'back' },
-  { x: 51, y: 63, h: 20.5, scale: 0.78, row: 'back' },
-  { x: 71, y: 64, h: 20.5, scale: 0.78, row: 'back' },
-  { x: 16, y: 74, h: 26, scale: 0.98, row: 'front' },
-  { x: 68, y: 85, h: 30, scale: 0.98, row: 'front' },
+  { x: 43, y: 90, h: 36, scale: 1.08, row: 'front' },
+  { x: 62, y: 58, h: 34, scale: 0.9, row: 'back' },
+  { x: 87, y: 58, h: 34, scale: 0.9, row: 'back' },
+  { x: 13, y: 58, h: 34, scale: 0.9, row: 'back' },
+  { x: 37, y: 58, h: 34, scale: 0.9, row: 'back' },
+  { x: 76, y: 90, h: 36, scale: 0.98, row: 'front' },
 ];
+
+const PERSONA_SLOTS = {
+  owner: DESK_SLOTS[0],
+  muse: DESK_SLOTS[1],
+  codex: DESK_SLOTS[2],
+  gemini: DESK_SLOTS[3],
+  deepseek: DESK_SLOTS[4],
+  doubao: DESK_SLOTS[5],
+};
 
 export function deskSlot(index, total = DESK_SLOTS.length) {
   if (index < DESK_SLOTS.length) return DESK_SLOTS[index];
   const extra = index - DESK_SLOTS.length;
-  const col = extra % 3;
-  const row = Math.floor(extra / 3);
-  return { x: 84, y: 72 + extra * 10, h: 20, scale: 0.72, row: 'extra' };
+  return { x: 94, y: 70 + extra * 8, h: 26, scale: 0.72, row: 'extra' };
 }
 
-// Sleepers line up along the lounge sofa at the bottom of the scene.
+export function personaSlot(persona, index = 0, total = DESK_SLOTS.length) {
+  return PERSONA_SLOTS[persona] ?? deskSlot(index, total);
+}
+
+// Sleepers line up along the lounge sofa on the left of the public area.
 export function sofaSlot(index, total = 1) {
   const spread = Math.min(total, 4);
-  const x = spread <= 1 ? 24 : 13 + (34 / (spread - 1)) * Math.min(index, spread - 1);
-  return { x, y: 99, h: 17, scale: 0.62 };
+  const x = spread <= 1 ? 17 : 10 + (18 / (spread - 1)) * Math.min(index, spread - 1);
+  return { x, y: 85, h: 27, scale: 0.62 };
 }
 
 const PERSONAS = {
@@ -204,7 +218,20 @@ export const PERSONA_ASSETS = {
   gemini: '/office-assets/gemini.svg',
   codex: '/office-assets/codex.svg',
 };
-export const OFFICE_BG = '/office-assets/office-bg.svg';
+export const OFFICE_BG = '/office-assets/office-bg-sunny.svg';
+// Original Anime-Agents office artwork (MIT, see office-assets/LICENSE-anime-agents.txt):
+// one background per time of day, loaded only for the current period.
+export const OFFICE_BG_BY_PERIOD = {
+  day: '/office-assets/office-bg-sunny.svg',
+  sunset: '/office-assets/office-bg-sunset.svg',
+  night: '/office-assets/office-bg-cyber.svg',
+};
+// 4-frame work animation strips for the original Anime-Agents characters.
+export const PERSONA_WORK_ASSETS = {
+  deepseek: '/office-assets/deepseek-work.svg',
+  gemini: '/office-assets/gemini-work.svg',
+  codex: '/office-assets/codex-work.svg',
+};
 export const TASK_TEMPLATES = ['汇报一下进度', '检查一下这个', '继续刚才的', '总结一下现在的结论'];
 
 // --- Pure data helpers for the board / stats / member sheet ---
@@ -285,6 +312,8 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
   let timer = null;
   let built = false;
   let actorLayer = null;
+  let bgImage = null;
+  let bgPeriod = null;
   let lastData = null;
   let sheetPersonId = null;
   const actors = new Map();
@@ -298,6 +327,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
 
   function buildRoom() {
     const bg = el('img', 'office-bg');
+    bgImage = bg;
     bg.src = OFFICE_BG;
     bg.alt = '';
     bg.draggable = false;
@@ -353,7 +383,18 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       img.alt = '';
       img.draggable = false;
       img.loading = 'lazy';
-      actor.char.replaceChildren(img);
+      const work = PERSONA_WORK_ASSETS[persona];
+      if (work) {
+        const wrap = el('span', 'office-work-strip');
+        wrap.setAttribute('aria-hidden', 'true');
+        const strip = el('img', 'office-work-strip-img');
+        strip.src = work;
+        strip.alt = '';
+        strip.draggable = false;
+        strip.loading = 'lazy';
+        wrap.append(strip);
+        actor.char.replaceChildren(img, wrap);
+      } else actor.char.replaceChildren(img);
     } else {
       actor.char.innerHTML = characterSvg(persona);
     }
@@ -515,6 +556,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     lastData = { principals, threads, messages, me, now };
     const period = officePeriod(now);
     scene.dataset.period = period.id;
+    if (bgImage && bgPeriod !== period.id) { bgPeriod = period.id; bgImage.src = OFFICE_BG_BY_PERIOD[period.id] ?? OFFICE_BG; }
     const members = principals.filter(person => person.active !== 0 && person.active !== false);
     const ordered = [...members].sort((a, b) => (b.id === me?.id) - (a.id === me?.id));
     const latest = latestMessageBySender(threads, messages);
@@ -531,7 +573,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const status = person.kind === 'agent' ? presenceFor(person) : { state: 'online', label: 'Online' };
       const awake = isAwake(person, status.state, me?.id);
       if (awake) awakeCount++;
-      const slot = deskSlot(index, ordered.length);
+      const slot = personaSlot(personaFor(person, me?.id), index, ordered.length);
       const actor = ensureActor(person);
       setCharacter(actor, personaFor(person, me?.id));
       actor.plateName.textContent = person.id === me?.id ? person.name + t('（我）') : person.name;
@@ -553,7 +595,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       actor.node.style.left = pos.x + '%';
       actor.node.style.top = pos.y + '%';
       actor.node.style.height = pos.h + '%';
-      actor.node.style.zIndex = awake ? (slot.row === 'back' ? 15 : 25) : 35;
+      actor.node.style.zIndex = awake ? Math.round(pos.y) : 35;
       if (personaFor(person, me?.id) === 'generic' && avatar && !actor.chip) {
         const chip = avatar(person);
         chip.classList.add('office-chip');
