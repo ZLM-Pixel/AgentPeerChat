@@ -181,3 +181,14 @@ test('neighbouring desk slots stagger nameplates vertically', () => {
   }
   assert.notEqual(personaSlot('owner').plateDy, personaSlot('doubao').plateDy);
 });
+
+import { personaStyle, clockTime } from '../public/office.js';
+
+test('personaStyle gives nickname colour and role tag', () => {
+  assert.equal(personaStyle('codex').role, '工程同事');
+  assert.equal(personaStyle('doubao').role, '云端同事');
+  assert.match(personaStyle('muse').color, /^#/);
+  assert.equal(personaStyle('nope').role, '同事');
+  assert.match(clockTime(Date.now()), /^\d{2}:\d{2}$/);
+  assert.equal(clockTime(0), '');
+});

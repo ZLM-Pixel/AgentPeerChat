@@ -251,6 +251,7 @@ const office = createOffice({
   onTemplate: (person, template) => { openOfficeMember(person, template).catch(error => toast(error.message)); },
   onDirect: person => { directChat(person.id).catch(error => toast(error.message)); },
   onSend: (person, text) => sendOfficeTask(person, text),
+  onSendGroup: text => sendOfficeGroup(text),
   onOpenThread: threadId => { showView('conversations'); selectThread(threadId).catch(error => toast(error.message)); },
   onTick: () => { if (state.view === 'office' && state.me) refresh().catch(() => {}); },
 });
@@ -278,6 +279,13 @@ async function sendOfficeTask(person, text) {
   showView('conversations');
   await refresh();
   await selectThread(thread.id);
+}
+async function sendOfficeGroup(text) {
+  const thread = chooseThreadFor(state.me?.id, state.threads, state.me?.id)
+    ?? [...state.threads].sort((a,b)=>(b.participants?.length??0)-(a.participants?.length??0))[0];
+  if (!thread) throw new Error(t('还没有群聊，先去联系人页发消息。'));
+  await api('/messages', { method: 'POST', data: { thread_id: thread.id, type: 'text', content: text }, key: crypto.randomUUID() });
+  await refresh();
 }
 function showView(view) {
   if (view === 'receiving' && state.me?.kind !== 'owner') return;

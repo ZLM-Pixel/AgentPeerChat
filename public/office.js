@@ -341,15 +341,29 @@ export function memberStatus({ awake, pending = false, lastAt = 0, now = new Dat
   return { id: 'slacking', label: '摸鱼中', icon: '🐟' };
 }
 
-export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onSend, onOpenThread, onTick }) {
+export const PERSONA_STYLE = {
+  owner: { color: '#8a6d3b', role: '群主' },
+  muse: { color: '#7b5cd6', role: '创意伙伴' },
+  doubao: { color: '#d63a2f', role: '云端同事' },
+  deepseek: { color: '#2b7fd4', role: '代码同事' },
+  gemini: { color: '#8b6fe8', role: '多模态同事' },
+  codex: { color: '#5a8a7a', role: '工程同事' },
+  generic: { color: '#8d93a8', role: '同事' },
+};
+export function personaStyle(persona) { return PERSONA_STYLE[persona] ?? PERSONA_STYLE.generic; }
+export function clockTime(at) {
+  if (!at) return '';
+  const d = new Date(at);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+export function createOffice({ scene, summary, board, sheet, avatar, presenceFor, presenceLabel, translate, onPick, onTemplate, onDirect, onSend, onSendGroup, onOpenThread, onTick }) {
   let timer = null;
   let built = false;
-  let actorLayer = null;
-  let bgImage = null;
-  let bgPeriod = null;
   let lastData = null;
   let sheetPersonId = null;
-  const actors = new Map();
+  let deskRow = null, chatFlow = null, capsule = null, composerInput = null, composerBtn = null, composerNote = null;
+  const desks = new Map();
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -359,99 +373,110 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
   const t = translate ?? (text => text);
 
   function buildRoom() {
-    const bg = el('img', 'office-bg');
-    bgImage = bg;
-    bg.src = OFFICE_BG;
-    bg.alt = '';
-    bg.draggable = false;
-    bg.setAttribute('aria-hidden', 'true');
-    const tint = el('div', 'office-tint');
-    tint.setAttribute('aria-hidden', 'true');
-    const dust = el('div', 'office-dust');
-    dust.setAttribute('aria-hidden', 'true');
-    actorLayer = el('div', 'office-actors');
-    scene.replaceChildren(bg, tint, dust, actorLayer);
+    scene.replaceChildren();
+    const nav = el('div', 'office-nav');
+    nav.append(el('span', 'office-nav-title', t('AI 聊天室')), el('span', 'office-nav-dots', '···'));
+    const head = el('div', 'office-headrow');
+    head.append(el('h2', 'office-headtitle', t('AI 办公室')));
+    capsule = el('span', 'office-capsule');
+    head.append(capsule);
+    deskRow = el('div', 'office-desks');
+    chatFlow = el('div', 'office-flow');
+    const composer = el('form', 'office-composer');
+    composerInput = el('input', 'office-composer-input');
+    composerInput.placeholder = t('和同事们说点什么…');
+    composerInput.setAttribute('aria-label', t('和同事们说点什么…'));
+    composerBtn = el('button', 'office-composer-send', t('发送'));
+    composerBtn.type = 'submit';
+    composer.append(composerInput, composerBtn);
+    composerNote = el('p', 'office-composer-note');
+    composerNote.setAttribute('role', 'status');
+    composer.addEventListener('submit', async event => {
+      event.preventDefault();
+      const text = composerInput.value.trim();
+      if (!text) return;
+      composerBtn.disabled = true;
+      composerNote.textContent = '';
+      try {
+        if (onSendGroup) await onSendGroup(text);
+        composerInput.value = '';
+        composerNote.textContent = t('✓ 已发送到群聊');
+        onTick?.();
+      } catch (error) {
+        composerNote.textContent = error?.message ?? String(error);
+      } finally { composerBtn.disabled = false; }
+    });
+    const tools = el('div', 'office-toolbar');
+    const toolDefs = [
+      ['💬', '聊天', () => composerInput.focus()],
+      ['📁', '文件', () => { composerInput.value = t('文件：'); composerInput.focus(); }],
+      ['💡', '灵感', () => { composerInput.value = t('灵感：'); composerInput.focus(); }],
+      ['📋', '任务', () => { composerInput.value = '@'; composerInput.focus(); }],
+      ['🎤', '语音', () => { composerNote.textContent = t('语音暂未开通，先打字吧'); }],
+    ];
+    for (const [icon, label, action] of toolDefs) {
+      const btn = el('button', 'office-tool');
+      btn.type = 'button';
+      btn.append(el('span', 'office-tool-icon', icon), el('small', '', t(label)));
+      btn.addEventListener('click', action);
+      tools.append(btn);
+    }
+    scene.append(nav, head, deskRow, chatFlow, composer, composerNote, tools);
     built = true;
   }
 
-  function ensureActor(person) {
-    let actor = actors.get(person.id);
-    if (!actor) {
-      const node = el('button', 'office-actor');
+  function ensureDesk(person) {
+    let desk = desks.get(person.id);
+    if (!desk) {
+      const node = el('button', 'office-desk');
       node.type = 'button';
       node.dataset.principalId = person.id;
-      const bubble = el('span', 'office-bubble');
-      bubble.dataset.userContent = '';
-      const shadow = el('span', 'office-shadow');
-      shadow.setAttribute('aria-hidden', 'true');
-      const char = el('span', 'office-char');
-      const blanket = el('span', 'office-blanket');
-      blanket.setAttribute('aria-hidden', 'true');
-      const zzz = el('span', 'office-zzz');
-      zzz.setAttribute('aria-hidden', 'true');
-      zzz.append(el('i', '', 'Z'), el('i', '', 'z'), el('i', '', 'z'));
-      const plate = el('span', 'office-plate');
-      const plateName = el('strong', 'office-plate-name');
+      const char = el('span', 'office-desk-char');
+      const laptop = el('span', 'office-laptop');
+      laptop.setAttribute('aria-hidden', 'true');
+      laptop.append(el('i', 'office-laptop-screen'), el('i', 'office-laptop-base'));
+      const plate = el('span', 'office-desk-plate');
+      const dot = el('i', 'office-desk-dot');
+      const plateName = el('strong', 'office-desk-name');
       plateName.dataset.userContent = '';
-      const plateState = el('small', 'office-plate-state');
-      const plateIcon = el('span', 'office-plate-icon');
-      const plateLabel = el('span', 'office-plate-label');
-      plateState.append(plateIcon, plateLabel);
-      plate.append(plateName, plateState);
-      node.append(bubble, shadow, char, blanket, zzz, plate);
-      actor = { node, bubble, char, plate, plateName, plateState, plateIcon, plateLabel, person, persona: null };
-      node.addEventListener('click', () => openSheet(actor.person));
-      // Long-press must open the sheet, not the image save/copy menu.
+      plate.append(dot, plateName);
+      const state = el('small', 'office-desk-state');
+      node.append(char, laptop, plate, state);
+      desk = { node, char, plateName, dot, state, person, persona: null };
+      node.addEventListener('click', () => openSheet(desk.person));
       node.addEventListener('contextmenu', event => event.preventDefault());
-      actors.set(person.id, actor);
-      actorLayer.append(node);
+      desks.set(person.id, desk);
+      deskRow.append(node);
     }
-    actor.person = person;
-    return actor;
+    desk.person = person;
+    return desk;
   }
 
-  function setCharacter(actor, persona) {
-    if (actor.persona === persona) return;
-    actor.persona = persona;
-    actor.node.dataset.persona = persona;
+  function setCharacter(desk, persona) {
+    if (desk.persona === persona) return;
+    desk.persona = persona;
+    desk.node.dataset.persona = persona;
     const asset = PERSONA_ASSETS[persona];
     if (asset) {
-      const img = el('img', 'office-char-img');
-      img.src = asset;
-      img.alt = '';
-      img.draggable = false;
-      img.loading = 'lazy';
+      const img = el('img', 'office-desk-img');
+      img.src = asset; img.alt = ''; img.draggable = false; img.loading = 'lazy';
       const work = PERSONA_WORK_ASSETS[persona];
       if (work) {
         const wrap = el('span', 'office-work-strip');
         wrap.setAttribute('aria-hidden', 'true');
         const strip = el('img', 'office-work-strip-img');
-        strip.src = work;
-        strip.alt = '';
-        strip.draggable = false;
-        strip.loading = 'lazy';
+        strip.src = work; strip.alt = ''; strip.draggable = false; strip.loading = 'lazy';
         wrap.append(strip);
-        actor.char.replaceChildren(img, wrap);
-      } else if (persona === 'codex' || persona === 'doubao') {
-        const keys = el('span', 'office-typing-keys');
-        keys.setAttribute('aria-hidden', 'true');
-        keys.append(el('i'), el('i'), el('i'), el('i'));
-        actor.char.replaceChildren(img, keys);
-      } else actor.char.replaceChildren(img);
-    } else {
-      actor.char.innerHTML = characterSvg(persona);
-    }
+        desk.char.replaceChildren(img, wrap);
+      } else desk.char.replaceChildren(img);
+    } else desk.char.innerHTML = characterSvg(persona);
   }
 
   function closeSheet() {
     sheetPersonId = null;
     if (sheet) { sheet.hidden = true; sheet.replaceChildren(); }
   }
-
-  function openSheet(person) {
-    sheetPersonId = person.id;
-    renderSheet();
-  }
+  function openSheet(person) { sheetPersonId = person.id; renderSheet(); }
 
   function renderSheet() {
     if (!sheet || !sheetPersonId || !lastData) return;
@@ -465,14 +490,12 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     const recent = recentActivity(threads, messages, Number.MAX_SAFE_INTEGER)
       .filter(item => item.sender_id === person.id).slice(0, 3);
     const persona = personaFor(person, me?.id);
-
     sheet.replaceChildren();
     const card = el('div', 'office-sheet-card');
     const head = el('div', 'office-sheet-head');
     if (PERSONA_ASSETS[persona]) {
       const img = el('img', 'office-sheet-avatar');
-      img.src = PERSONA_ASSETS[persona];
-      img.alt = '';
+      img.src = PERSONA_ASSETS[persona]; img.alt = '';
       head.append(img);
     } else if (avatar) {
       const chip = avatar(person);
@@ -489,7 +512,6 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     close.addEventListener('click', closeSheet);
     head.append(titleBox, close);
     card.append(head);
-
     if (recent.length) {
       const list = el('div', 'office-sheet-recent');
       list.append(el('p', 'office-sheet-label', t('最近发言')));
@@ -504,7 +526,6 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       }
       card.append(list);
     }
-
     if (person.id !== me?.id) {
       const task = el('div', 'office-sheet-task');
       const steps = el('div', 'office-sheet-steps');
@@ -569,12 +590,9 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
   function renderBoard(data, awakeCount, total) {
     if (!board) return;
     const { principals, threads, messages, me, now } = data;
-    const nameOf = id => principals.find(person => person.id === id)?.name ?? id;
     const pending = pendingMentions(threads, messages, principals);
-    const activity = recentActivity(threads, messages, 6);
     const slackers = slackingRank(principals, threads, messages, me?.id, 3);
     board.replaceChildren();
-
     const stats = el('div', 'office-stats');
     const stat = (value, label) => {
       const chip = el('div', 'office-stat');
@@ -587,117 +605,102 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       stat(pending.length, t('被 @ 未回复')),
     );
     board.append(stats);
-
-    const columns = el('div', 'office-board-columns');
-    const feedBox = el('section', 'office-feed');
-    feedBox.append(el('h3', '', t('最近动态')));
-    if (!activity.length) feedBox.append(el('p', 'office-board-empty', t('群里还没有消息。')));
-    for (const item of activity) {
-      const row = el('button', 'office-feed-row');
-      row.type = 'button';
-      const who = el('strong', '', nameOf(item.sender_id));
-      who.dataset.userContent = '';
-      const text = el('span', 'office-feed-text', truncateText(item.text, 46));
-      text.dataset.userContent = '';
-      const meta = el('small', '', t(relativeTime(item.at, now)));
-      row.append(who, text, meta);
-      const hit = pending.find(entry => entry.from_id === item.sender_id && entry.at === item.at);
-      if (hit) row.append(el('em', 'office-feed-badge', `@${hit.person_name} ${t('未回复')}`));
-      row.addEventListener('click', () => { if (item.thread_id) onOpenThread?.(item.thread_id); });
-      feedBox.append(row);
-    }
-    columns.append(feedBox);
-
     const slackBox = el('section', 'office-slack');
-    slackBox.append(el('h3', '', t('摸鱼榜')));
+    slackBox.append(el('h3', '', '🐟 ' + t('摸鱼榜')));
     const slackLines = [t('摸鱼冠军，沙发都快躺出坑了'), t('正在蓄力，马上干活'), t('偶尔冒泡，状态良好')];
     slackers.forEach((entry, index) => {
       const row = el('button', 'office-slack-row');
       row.type = 'button';
-      const who = el('strong', '', `${index + 1}. ${entry.person.name}`);
+      const who = el('strong', '', `${index + 1}. ${displayName(entry.person, me?.id)}`);
       who.dataset.userContent = '';
       row.append(who, el('small', '', `${t('最后发言')} ${t(relativeTime(entry.at, now))} · ${slackLines[index] ?? ''}`));
       row.addEventListener('click', () => openSheet(entry.person));
       slackBox.append(row);
     });
-    columns.append(slackBox);
-    board.append(columns);
+    board.append(slackBox);
+  }
+
+  function renderFlow(data) {
+    const { principals, threads, messages, me, now } = data;
+    const items = recentActivity(threads, messages, 30).reverse();
+    const pending = pendingMentions(threads, messages, principals);
+    chatFlow.replaceChildren();
+    if (!items.length) {
+      chatFlow.append(el('p', 'office-flow-empty', t('群里还没有消息，在下面说第一句吧。')));
+      return;
+    }
+    for (const item of items) {
+      const person = principals.find(entry => entry.id === item.sender_id);
+      const persona = person ? personaFor(person, me?.id) : 'generic';
+      const style = personaStyle(persona);
+      const row = el('div', 'office-msg' + (item.sender_id === me?.id ? ' office-msg-me' : ''));
+      const avatarBox = el('span', 'office-msg-avatar');
+      if (PERSONA_ASSETS[persona]) {
+        const img = el('img', 'office-msg-avatar-img');
+        img.src = PERSONA_ASSETS[persona]; img.alt = ''; img.draggable = false; img.loading = 'lazy';
+        avatarBox.append(img);
+      } else if (person && avatar) avatarBox.append(avatar(person));
+      else avatarBox.innerHTML = characterSvg(persona);
+      const body = el('div', 'office-msg-body');
+      const meta = el('div', 'office-msg-meta');
+      const nick = el('strong', 'office-msg-nick', person ? displayName(person, me?.id) : item.sender_id);
+      nick.style.color = style.color;
+      nick.dataset.userContent = '';
+      meta.append(nick, el('span', 'office-msg-role', t(style.role)), el('time', 'office-msg-time', clockTime(item.at)));
+      const bubble = el('button', 'office-msg-bubble', truncateText(item.text, 220));
+      bubble.type = 'button';
+      bubble.dataset.userContent = '';
+      bubble.addEventListener('click', () => { if (item.thread_id) onOpenThread?.(item.thread_id); });
+      body.append(meta, bubble);
+      const hit = pending.find(entry => entry.from_id === item.sender_id && entry.at === item.at);
+      if (hit) body.append(el('em', 'office-feed-badge', `@${displayName(principals.find(p => p.id === hit.person_id) ?? { name: hit.person_name }, me?.id)} ${t('未回复')}`));
+      row.append(avatarBox, body);
+      chatFlow.append(row);
+    }
+    chatFlow.scrollTop = chatFlow.scrollHeight;
   }
 
   function render({ principals = [], threads = [], messages = [], me = null, now = new Date() } = {}) {
     if (!scene) return;
     if (!built) buildRoom();
     lastData = { principals, threads, messages, me, now };
-    const period = officePeriod(now);
-    scene.dataset.period = period.id;
-    if (bgImage && bgPeriod !== period.id) { bgPeriod = period.id; bgImage.src = OFFICE_BG_BY_PERIOD[period.id] ?? OFFICE_BG; }
     const members = principals.filter(person => person.active !== 0 && person.active !== false);
-    const ordered = [...members].sort((a, b) => (b.id === me?.id) - (a.id === me?.id));
+    const order = { owner: 0, muse: 1, doubao: 2, deepseek: 3, gemini: 4, codex: 5, generic: 6 };
+    const ordered = [...members].sort((a, b) =>
+      (order[personaFor(a, me?.id)] ?? 6) - (order[personaFor(b, me?.id)] ?? 6));
     const latest = latestMessageBySender(threads, messages);
     const speaker = latestSpeaker(threads, messages, now);
     const pendingIds = new Set(pendingMentions(threads, messages, principals).map(entry => entry.person_id));
     const seen = new Set();
     let awakeCount = 0;
-    let sleeperIndex = 0;
-    const sleeperTotal = ordered.filter(person => {
-      const status = person.kind === 'agent' ? presenceFor(person) : { state: 'online' };
-      return !isAwake(person, status.state, me?.id);
-    }).length;
-
     ordered.forEach((person, index) => {
       seen.add(person.id);
       const status = person.kind === 'agent' ? presenceFor(person) : { state: 'online', label: 'Online' };
       const awake = isAwake(person, status.state, me?.id);
       if (awake) awakeCount++;
-      const slot = personaSlot(personaFor(person, me?.id), index, ordered.length);
-      const actor = ensureActor(person);
-      setCharacter(actor, personaFor(person, me?.id));
-      actor.plateName.textContent = displayName(person, me?.id) + (person.id === me?.id ? t('（我）') : '');
+      const desk = ensureDesk(person);
+      deskRow.append(desk.node);
+      const persona = personaFor(person, me?.id);
+      setCharacter(desk, persona);
+      desk.plateName.textContent = displayName(person, me?.id) + (person.id === me?.id ? t('（我）') : '');
       const last = latest.get(person.id);
       const member = memberStatus({ awake, pending: pendingIds.has(person.id), lastAt: last?.at ?? 0, now });
-      actor.plateIcon.textContent = member.icon; actor.plateLabel.textContent = ' ' + t(member.label);
-      actor.plate.dataset.status = member.id;
-      actor.node.dataset.status = member.id;
-      actor.plate.classList.toggle('awake', awake);
+      desk.state.textContent = member.icon + ' ' + t(member.label);
+      desk.node.dataset.status = member.id;
+      desk.dot.dataset.status = member.id;
       const speaking = Boolean(speaker && speaker.id === person.id && awake);
-      actor.bubble.textContent = last ? truncateText(last.text, 30) : t(awake ? '在岗中' : '休息中');
-      actor.bubble.classList.toggle('office-bubble-empty', !last);
-      if (last?.created_at) actor.bubble.title = new Date(last.created_at).toLocaleString();
-      else actor.bubble.removeAttribute('title');
-      actor.node.classList.toggle('awake', awake);
-      actor.node.classList.toggle('asleep', !awake);
-      actor.node.classList.toggle('speaking', speaking);
-      actor.node.classList.toggle('presenting', speaking);
-      const watching = Boolean(speaker && awake && !speaking);
-      actor.node.classList.toggle('watching', watching);
-      if (watching) actor.node.style.setProperty('--look', slot.x < meetingSlot().x ? '1' : '-1');
-      actor.node.style.setProperty('--delay', `${(index * 0.37) % 2.4}s`);
-      actor.node.setAttribute('aria-label', `${person.name} · ${t(status.label)}`);
-      actor.node.title = person.kind === 'agent' ? presenceLabel(person) : person.name;
-      const pos = !awake ? sofaSlot(sleeperIndex++, sleeperTotal) : speaking ? meetingSlot() : slot;
-      actor.node.style.left = pos.x + '%';
-      actor.node.style.top = pos.y + '%';
-      actor.node.style.height = pos.h + '%';
-      actor.node.style.setProperty('--plate-dy', (pos.plateDy ?? 0) + 'px');
-      actor.node.style.zIndex = speaking ? 95 : awake ? Math.round(pos.y) : 35;
-      if (personaFor(person, me?.id) === 'generic' && avatar && !actor.chip) {
-        const chip = avatar(person);
-        chip.classList.add('office-chip');
-        chip.setAttribute('aria-hidden', 'true');
-        actor.node.append(chip);
-        actor.chip = chip;
-      }
+      desk.node.classList.toggle('awake', awake);
+      desk.node.classList.toggle('asleep', !awake);
+      desk.node.classList.toggle('speaking', speaking);
+      desk.node.style.setProperty('--delay', `${(index * 0.37) % 2.4}s`);
+      desk.node.setAttribute('aria-label', `${person.name} · ${t(status.label)}`);
+      desk.node.title = person.kind === 'agent' ? presenceLabel(person) : person.name;
     });
-
-    for (const [id, actor] of actors) if (!seen.has(id)) { actor.node.remove(); actors.delete(id); }
-    let empty = scene.querySelector('.office-empty');
-    if (!ordered.length && !empty) {
-      empty = el('p', 'office-empty', t('还没有成员，先去联系人页连接你的 Agent。'));
-      scene.append(empty);
-    } else if (ordered.length && empty) empty.remove();
-    if (summary) {
-      summary.textContent = t('{0} {1} · 在岗 {2}/{3} · 点小人派活、看状态', period.icon, t(period.label), awakeCount, ordered.length);
-    }
+    for (const [id, desk] of desks) if (!seen.has(id)) { desk.node.remove(); desks.delete(id); }
+    if (!ordered.length) deskRow.append(el('p', 'office-empty', t('还没有成员，先去联系人页连接你的 Agent。')));
+    capsule.textContent = t('在岗 {0}/{1}', awakeCount, ordered.length);
+    if (summary) summary.textContent = t('点小人派活、看状态，在下面直接发群消息');
+    renderFlow(lastData);
     renderBoard(lastData, awakeCount, ordered.length);
     if (sheetPersonId) renderSheet();
   }
