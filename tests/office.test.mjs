@@ -102,7 +102,7 @@ test('persona assets point at generated office artwork', () => {
   assert.ok(TASK_TEMPLATES.length >= 3);
   assert.equal(OFFICE_BG_BY_PERIOD.sunset, '/office-assets/office-bg-sunset.svg');
   assert.equal(OFFICE_BG_BY_PERIOD.night, '/office-assets/office-bg-cyber.svg');
-  for (const persona of ['deepseek', 'gemini', 'codex']) assert.equal(PERSONA_WORK_ASSETS[persona], `/office-assets/${persona}-work.svg`);
+  for (const persona of ['deepseek', 'gemini']) assert.equal(PERSONA_WORK_ASSETS[persona], `/office-assets/${persona}-work.svg`);
 });
 
 test('recentActivity merges and dedupes thread and loaded messages', () => {

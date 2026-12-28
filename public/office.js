@@ -121,10 +121,10 @@ export function sofaSlot(index, total = 1) {
 const PERSONAS = {
   owner: { hair: '#2e2a33', hairDark: '#1d1a22', skin: '#ffd9b8', eyeL: '#3a2e28', eyeR: '#3a2e28', outfit: '#33507e', outfitDark: '#243a5e', accent: '#f2c14e', style: 'short' },
   muse: { hair: '#cfc4f2', hairDark: '#a794dd', skin: '#ffe3d3', eyeL: '#7b5cd6', eyeR: '#7b5cd6', outfit: '#f4f1ff', outfitDark: '#b9a8ec', accent: '#8b6fe8', style: 'long' },
-  doubao: { hair: '#ffb26b', hairDark: '#f28c3c', skin: '#ffe8cf', eyeL: '#8a4b1f', eyeR: '#8a4b1f', outfit: '#ffd9ae', outfitDark: '#f28c3c', accent: '#f28c3c', style: 'bob' },
+  doubao: { hair: '#2b2b30', hairDark: '#17171b', skin: '#ffe8cf', eyeL: '#3a2a22', eyeR: '#3a2a22', outfit: '#f3e6d4', outfitDark: '#d9c3a5', accent: '#d63a2f', style: 'bob' },
   deepseek: { hair: '#2b5ea8', hairDark: '#1d447c', skin: '#ffe3d3', eyeL: '#1d5fae', eyeR: '#1d5fae', outfit: '#dcefff', outfitDark: '#2b7fd4', accent: '#57b6ff', style: 'whale' },
   gemini: { hair: '#7aa5f8', hairDark: '#8b6fe8', skin: '#ffe3d3', eyeL: '#2b7fd4', eyeR: '#8b4fd8', outfit: '#eef1ff', outfitDark: '#7a86e8', accent: '#ffd166', style: 'twin' },
-  codex: { hair: '#eef1f6', hairDark: '#c3ccd9', skin: '#ffe6d6', eyeL: '#1f8a70', eyeR: '#1f8a70', outfit: '#23424a', outfitDark: '#17303a', accent: '#37c8a3', style: 'dragon' },
+  codex: { hair: '#f2f0fa', hairDark: '#c9c2e8', skin: '#ffe6d6', eyeL: '#8b7fd4', eyeR: '#8b7fd4', outfit: '#efeafd', outfitDark: '#b7a8e8', accent: '#8b7fd4', style: 'dragon' },
   generic: { hair: '#8d93a8', hairDark: '#6b7189', skin: '#ffd9b8', eyeL: '#33364d', eyeR: '#33364d', outfit: '#dfe4f2', outfitDark: '#9aa5c4', accent: '#7c8cf8', style: 'short' },
 };
 
@@ -230,7 +230,6 @@ export const OFFICE_BG_BY_PERIOD = {
 export const PERSONA_WORK_ASSETS = {
   deepseek: '/office-assets/deepseek-work.svg',
   gemini: '/office-assets/gemini-work.svg',
-  codex: '/office-assets/codex-work.svg',
 };
 export const TASK_TEMPLATES = ['汇报一下进度', '检查一下这个', '继续刚才的', '总结一下现在的结论'];
 
