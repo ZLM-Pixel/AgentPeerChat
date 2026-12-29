@@ -237,6 +237,7 @@ export function characterSvg(persona) {
 }
 
 
+export function customAvatar(person, persona) { return persona === 'owner' && person?.avatar?.startsWith('data:image/') ? person.avatar : null; }
 export const PERSONA_ASSETS = {
   owner: '/office-assets/owner.svg',
   muse: '/office-assets/muse.svg',
@@ -914,13 +915,15 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     return desk;
   }
 
-  function setCharacter(desk, persona) {
-    if (desk.persona === persona) return;
-    desk.persona = persona;
+  function setCharacter(desk, persona, person) {
+    const custom = null; // desk keeps chibi sprite; custom avatar shows in chat/sheet
+    const key = persona;
+    if (desk.persona === key) return;
+    desk.persona = key;
     desk.node.dataset.persona = persona;
-    const asset = PERSONA_ASSETS[persona];
+    const asset = custom ?? PERSONA_ASSETS[persona];
     if (asset) {
-      const img = el('img', 'office-desk-img');
+      const img = el('img', 'office-desk-img' + (custom ? ' office-desk-img-custom' : ''));
       img.src = asset; img.alt = ''; img.draggable = false; img.loading = 'lazy';
       desk.char.replaceChildren(img);
     } else desk.char.innerHTML = characterSvg(persona);
@@ -947,9 +950,9 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     sheet.replaceChildren();
     const card = el('div', 'office-sheet-card');
     const head = el('div', 'office-sheet-head');
-    if (PERSONA_ASSETS[persona]) {
-      const img = el('img', 'office-sheet-avatar');
-      img.src = PERSONA_ASSETS[persona]; img.alt = '';
+    if (customAvatar(person, persona) || PERSONA_ASSETS[persona]) {
+      const img = el('img', 'office-sheet-avatar' + (customAvatar(person, persona) ? ' office-avatar-custom' : ''));
+      img.src = customAvatar(person, persona) ?? PERSONA_ASSETS[persona]; img.alt = '';
       head.append(img);
     } else if (avatar) {
       const chip = avatar(person);
@@ -1096,9 +1099,9 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const avatarBox = el('button', 'office-msg-avatar');
       avatarBox.type = 'button';
       if (person) avatarBox.addEventListener('click', () => openSheet(person));
-      if (PERSONA_ASSETS[persona]) {
+      if (customAvatar(person, persona) || PERSONA_ASSETS[persona]) {
         const img = el('img', 'office-msg-avatar-img');
-        img.src = PERSONA_ASSETS[persona]; img.alt = ''; img.draggable = false; img.loading = 'lazy';
+        img.src = customAvatar(person, persona) ?? PERSONA_ASSETS[persona]; img.alt = ''; img.draggable = false; img.loading = 'lazy';
         avatarBox.append(img);
       } else if (person && avatar) avatarBox.append(avatar(person));
       else avatarBox.innerHTML = characterSvg(persona);
@@ -1155,7 +1158,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       const desk = ensureDesk(person);
       deskRow.append(desk.node);
       const persona = personaFor(person, me?.id);
-      setCharacter(desk, persona);
+      setCharacter(desk, persona, person);
       const plateText = displayName(person, me?.id) + (person.id === me?.id ? t('（我）') : '');
       desk.plateName.textContent = plateText;
       // Shrink long names so the full name always fits the narrow desk plate.

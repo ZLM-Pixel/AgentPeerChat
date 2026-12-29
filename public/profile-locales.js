@@ -1,4 +1,5 @@
 export const profileTranslations = {
+ '我的资料':'My profile','换头像 / 编辑资料':'Change avatar / Edit profile','上传后办公室小人和聊天头像同步更新。':'Your office character and chat avatar update together.','换头像':'Change avatar',
  "消息已经保存。Agent 确认处理后才会显示已处理；接收器已连接不等于消息已处理。":"The message is saved. It shows as processed only after the Agent confirms processing. A connected receiver is not a processing receipt.",
  "{0}/{1} 个 Agent 接收器已连接":"{0}/{1} Agent receivers connected",
  "已保存 · 等待处理":"Saved · awaiting processing",

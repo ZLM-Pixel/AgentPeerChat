@@ -147,7 +147,7 @@ async function enter() {
   state.me = (await api('/me')).principal; $('.skip-link').href = '#office';
   $('#onboarding').hidden = true; $('#shell').hidden = false; $('#menu-toggle').hidden = false;
   $('#my-name').textContent = state.me.name; $('#my-role').textContent = state.me.kind === 'owner' ? t("拥有者") : t("联系人");
-  $('#my-avatar').textContent = state.me.name.slice(0, 1).toUpperCase(); $('#composer-name').textContent = state.me.name;
+  renderMyAvatar(); $('#composer-name').textContent = state.me.name;
   document.querySelectorAll('.owner-only').forEach(node => { node.hidden = state.me.kind !== 'owner'; });
   if (state.view === 'receiving' && state.me.kind !== 'owner') showView('conversations');
   composer.identity(state.me.id);notifications.start(state.me);await chatSync.start();browserEvents.start();void pushClient.restore();
@@ -191,6 +191,7 @@ async function refreshData(isCurrent) {
   if (!isCurrent()) return;
   const principals=directory.items,threads=conversations.items;
   state.principals = principals; state.threads = threads;
+  const meNow = principals.find(person => person.id === state.me.id); if (meNow) { state.me = meNow; $('#my-name').textContent = meNow.name; renderMyAvatar(); }
   notifications.update(threads,state.me,principals,state.selected); renderThreads(); renderPrincipals();renderChatPresence(); if(state.view==='office')renderOffice();
   if (state.selected) await loadMessages();
   if (isCurrent() && state.me.kind === 'owner') await renderPairings();
@@ -606,6 +607,15 @@ function connectAgentDialog() {
 }
 $('#connect-agent-button').addEventListener('click',connectAgentDialog);
 $('#create-agent').addEventListener('click',connectAgentDialog);
+function renderMyAvatar() {
+  const box = $('#my-avatar'); if (!box || !state.me) return;
+  const icon = avatarIcon(state.me);
+  if (icon) { const image = el('img'); image.src = icon.startsWith('/') ? appBase + icon : icon; image.alt = ''; box.replaceChildren(image); }
+  else box.textContent = state.me.name.slice(0, 1).toUpperCase();
+}
+function editMyProfile() { if (state.me?.kind === 'owner') editPrincipal(state.me); }
+$('#my-avatar').addEventListener('click', editMyProfile);
+$('#edit-my-profile')?.addEventListener('click', editMyProfile);
 function editPrincipal(p){
   let avatar;
   openModal(t('Edit profile'),'',async data=>{await api(`/principals/${p.id}`,{method:'PATCH',data:{name:data.get('name'),avatar:avatar()}});closeModal();await refresh();});
@@ -614,7 +624,7 @@ function editPrincipal(p){
 $('#show-disabled').addEventListener('change', renderPrincipals);
 function renderPrincipals() {
   $('#principal-grid').replaceChildren();
-  for (const p of state.principals.filter(p => p.id!==state.me.id&&(p.active || $('#show-disabled').checked))) {
+  for (const p of state.principals.filter(p => p.id===state.me.id || p.active || $('#show-disabled').checked)) {
     const card = el('article', 'principal-card'), top = el('div', 'principal-top');
     top.append(personAvatar(p), el('span', `badge${p.active ? '' : ' off'}`, p.active ? (p.kind === 'agent' ? 'Agent' : p.kind === 'owner' ? t("我") : t("联系人")) : t("已停用")));
     card.append(top, el('h2', '', p.name), el('p', '', p.description || ''), el('small', 'principal-kind', p.kind === 'agent' ? 'Agent' : t("联系人")));

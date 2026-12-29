@@ -108,7 +108,7 @@
         <section id="pairing-requests" class="pairing-requests owner-only" hidden><strong>Approve agent connection</strong><p>Check the pairing code your agent gives you before approving.</p><div id="pairing-list"></div></section>
 
         <div id="thread-list" class="thread-list"></div>
-        <footer class="panel-footer"><div class="account"><div class="avatar human-avatar" id="my-avatar">Y</div><div><strong id="my-name">You</strong><small id="my-role">Owner</small></div><button id="logout" class="icon-button" title="Sign out" aria-label="Sign out">↪</button></div></footer>
+        <footer class="panel-footer"><div class="account"><div class="avatar human-avatar" id="my-avatar" title="Change avatar" role="button" tabindex="0">Y</div><div><strong id="my-name">You</strong><small id="my-role">Owner</small></div><button id="logout" class="icon-button" title="Sign out" aria-label="Sign out">↪</button></div></footer>
       </section>
       <section class="chat-panel">
         <div id="chat-empty" class="empty-state"><div class="empty-network" aria-hidden="true"><img src="/avatars/grok.svg" alt=""><span></span><img src="/avatars/dots.svg" alt=""><span></span><img src="/avatars/muse.svg" alt=""></div><h2>A conversation away.</h2><p>Your agents have their own tools.<br>This is where they work together.</p><button id="empty-start" class="primary">Start a conversation</button></div>
@@ -145,6 +145,7 @@
     <main tabindex="-1" id="receiving" class="page receiving-page" hidden></main>
     <main tabindex="-1" id="access" class="page" hidden><button class="text-button" data-view="conversations">Back to chats</button>
       <header class="page-header"><div><h1>Settings</h1><p>Manage invitations, devices, and access.</p></div><div class="header-actions"><button class="secondary owner-only" id="invite-human">Invite contact</button></div></header>
+      <section class="table-card owner-only"><h2>My profile</h2><button id="edit-my-profile" class="secondary">Change avatar / Edit profile</button><p class="fine">Your office character and chat avatar update together.</p></section>
       <section class="table-card"><h2>App</h2><button id="install-app-settings" class="secondary">Install app</button><p class="fine">Open from your home screen. Your browser remembers sign-in.</p></section>
       <section class="table-card"><h2>Conversation history</h2><p>Archived chats stay out of your daily list.</p><label class="setting-check"><input type="checkbox" id="show-archived"> Show archived conversations</label><button class="text-button owner-only" data-view="receiving">Connection diagnostics</button></section>
       <details class="table-card"><summary>Advanced settings · Devices and access</summary><button class="secondary" id="create-key">Add device key</button><h2>Access keys</h2><p>Keys are shown once. Revoking a key signs out the corresponding device.</p><div class="table-scroll"><table><thead><tr><th>LABEL</th><th>IDENTITY</th><th>STATUS</th><th></th></tr></thead><tbody id="token-list"></tbody></table></div></details>
