@@ -152,5 +152,11 @@ body.office-view .shell{background:#f7f0e1}
 .office-habit-text{flex:1;font-size:13px;color:#5d4a2e;line-height:1.4}
 .office-habit-btn{border:1px solid #e3cf9f;background:#fdf6e7;color:#7a5c2e;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
 .office-habit-btn.ok{background:#e9ddff;border-color:#c9b3f5;color:#5b3ea8}
+.office-habit-batch{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.office-habit-select-all{display:flex;align-items:center;gap:4px;font-size:13px;color:#7a5c2e;cursor:pointer}
+.office-habit-check{flex:none;width:18px;height:18px;accent-color:#8b6fd8;cursor:pointer}
+.office-habit-count{flex:1;font-size:12px;color:#a08b6d}
+.office-habit-btn.danger{color:#b23a3a;border-color:#e8b4b4;background:#fdf0f0}
+.office-habit-btn:disabled{opacity:.45;cursor:default}
 .office-habit-actions{display:flex;gap:6px;align-items:center}
 .office-habit-input{flex:1;min-width:0;border:1px solid #e3cf9f;border-radius:999px;padding:7px 12px;font-size:13px;background:#fff}

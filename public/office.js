@@ -506,15 +506,62 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
       panelBox.append(el('p', 'office-panel-hint', t('系统会自动从你的发言里总结习惯，你确认后同事发言会自动调用；群里说「记住：xxx」也会存。')));
       const list = el('div', 'office-panel-list');
       panelBox.append(list);
+      const selectedHabits = new Set();
       const renderHabits = items => {
         list.replaceChildren();
         if (!items) { list.append(el('p', 'office-flow-empty', t('正在总结…'))); return; }
         const pending = items.filter(h => h.status === 'pending');
         const confirmed = items.filter(h => h.status !== 'pending');
-        if (pending.length) list.append(el('p', 'office-panel-hint', '✨ ' + t('自动总结待确认')));
+        for (const id of [...selectedHabits]) if (!pending.some(h => h.id === id)) selectedHabits.delete(id);
+        if (pending.length) {
+          list.append(el('p', 'office-panel-hint', '✨ ' + t('自动总结待确认')));
+          const batch = el('div', 'office-habit-batch');
+          const selectAll = el('input', 'office-habit-check'); selectAll.type = 'checkbox';
+          selectAll.setAttribute('aria-label', t('全选'));
+          const selectLabel = el('label', 'office-habit-select-all');
+          selectLabel.append(selectAll, document.createTextNode(t('全选')));
+          const count = el('span', 'office-habit-count');
+          const batchOk = el('button', 'office-habit-btn ok', t('批量确认')); batchOk.type = 'button';
+          const batchDel = el('button', 'office-habit-btn danger', t('批量删除')); batchDel.type = 'button';
+          const syncBatch = () => {
+            const n = selectedHabits.size;
+            selectAll.checked = n > 0 && n === pending.length;
+            selectAll.indeterminate = n > 0 && n < pending.length;
+            count.textContent = n ? t('已选') + ' ' + n + ' ' + t('条') : '';
+            batchOk.disabled = !n; batchDel.disabled = !n;
+            list.querySelectorAll('.office-habit-check[data-habit-id]').forEach(box => { box.checked = selectedHabits.has(box.dataset.habitId); });
+          };
+          selectAll.addEventListener('change', () => {
+            selectedHabits.clear();
+            if (selectAll.checked) for (const habit of pending) selectedHabits.add(habit.id);
+            syncBatch();
+          });
+          const runBatch = async action => {
+            const ids = [...selectedHabits]; if (!ids.length) return;
+            batchOk.disabled = true; batchDel.disabled = true; selectAll.disabled = true;
+            for (const id of ids) { try { await action(id); } catch {} }
+            selectedHabits.clear(); habitsCache = null; renderPanel();
+          };
+          batchOk.addEventListener('click', () => runBatch(id => onSaveHabit?.(id, { status: 'confirmed' })));
+          batchDel.addEventListener('click', () => {
+            if (confirm(t('删除选中的') + ' ' + selectedHabits.size + ' ' + t('条习惯？')))
+              runBatch(id => onDeleteHabit?.(id));
+          });
+          batch.append(selectLabel, count, batchOk, batchDel);
+          list.append(batch);
+          list._syncHabitBatch = syncBatch;
+          syncBatch();
+        }
         for (const habit of pending) {
           const row = el('div', 'office-habit-row pending');
-          row.append(el('span', 'office-habit-text', habit.text));
+          const check = el('input', 'office-habit-check'); check.type = 'checkbox';
+          check.dataset.habitId = habit.id; check.checked = selectedHabits.has(habit.id);
+          check.setAttribute('aria-label', t('选择这条习惯'));
+          check.addEventListener('change', () => {
+            if (check.checked) selectedHabits.add(habit.id); else selectedHabits.delete(habit.id);
+            list._syncHabitBatch?.();
+          });
+          row.append(check, el('span', 'office-habit-text', habit.text));
           const ok = el('button', 'office-habit-btn ok', t('确认')); ok.type = 'button';
           ok.addEventListener('click', async () => { await onSaveHabit?.(habit.id, { status: 'confirmed' }); habitsCache = null; renderPanel(); });
           const no = el('button', 'office-habit-btn', t('删除')); no.type = 'button';
