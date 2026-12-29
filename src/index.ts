@@ -60,7 +60,16 @@ const HABIT_PRESETS = [
   '改图不改变原构图，眼神柔和不要瞪眼，手指要像女生的手',
   '说「从头开始」只用原图和指定模板，不参考之前生成的图',
 ];
-async function ensureHabits(env: Env) {
+// D1 free-tier daily row quotas are easy to burn with per-request DDL:
+// ensureHabits ran on every thread/habits read (the office polls every 30s).
+// Run the schema checks once per isolate; a fresh isolate re-checks.
+let habitsEnsured: Promise<void> | null = null;
+const lastSummarizeAt = new Map<string, number>();
+function ensureHabits(env: Env): Promise<void> {
+  habitsEnsured ??= ensureHabitsOnce(env).catch(error => { habitsEnsured = null; throw error; });
+  return habitsEnsured;
+}
+async function ensureHabitsOnce(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS habits (
     id TEXT PRIMARY KEY, thread_id TEXT, text TEXT NOT NULL,
     created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -293,7 +302,12 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     if (path === '/habits' && method === 'GET') {
       const threadId = url.searchParams.get('thread_id');
       if (threadId) { await threadAccess(env, threadId, p); await seedHabits(env, threadId, p.id);
-        if (p.kind === 'owner') await summarizeHabits(env, threadId, p.id); }
+        // Auto-summarize rescans 300 owner messages; the office polls this
+        // endpoint, so throttle the scan (POST /habits/summarize forces it).
+        if (p.kind === 'owner' && Date.now() - (lastSummarizeAt.get(threadId) ?? 0) > 5 * 60_000) {
+          lastSummarizeAt.set(threadId, Date.now());
+          await summarizeHabits(env, threadId, p.id);
+        } }
       else if (p.kind === 'agent') fail(400, 'thread_required', 'Agents read habits with ?thread_id= for a thread they belong to.');
       const items = await listHabits(env, threadId);
       return json({ items: p.kind === 'agent' ? items.filter((h: any) => h.status === 'confirmed') : items });
@@ -544,9 +558,11 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
   if (path === '/threads' && method === 'GET') {
     const { after, limit } = pagination(url);
     // Thread pagination uses rowid cursors; messages have a separate global sequence.
+    // message_count is the maintained column on threads (store.put bumps it);
+    // recounting messages per thread/member on every 30s office poll burned
+    // the D1 free-tier daily rows-read quota and took the whole API down.
     const { results } = await env.DB.prepare(`SELECT t.rowid AS cursor, t.*,
-      (SELECT COUNT(*) FROM messages mc WHERE mc.thread_id = t.id) AS message_count,
-      (SELECT json_group_array(json_object('id', pm.id, 'name', pm.name, 'kind', pm.kind, 'avatar', pm.avatar, 'sent_count', (SELECT COUNT(*) FROM messages sent WHERE sent.thread_id = t.id AND sent.sender_id = pm.id))) FROM thread_members tm JOIN principals pm ON pm.id = tm.principal_id WHERE tm.thread_id = t.id) AS participants,
+      (SELECT json_group_array(json_object('id', pm.id, 'name', pm.name, 'kind', pm.kind, 'avatar', pm.avatar)) FROM thread_members tm JOIN principals pm ON pm.id = tm.principal_id WHERE tm.thread_id = t.id) AS participants,
       (SELECT json_object('type', m.type, 'content', json(m.content), 'sender_id', m.sender_id, 'created_at', m.created_at) FROM messages m WHERE m.seq = t.last_message_seq) AS last_message
       FROM threads t WHERE t.rowid > ? ${p.kind === 'agent' ? 'AND EXISTS (SELECT 1 FROM thread_members tm WHERE tm.thread_id = t.id AND tm.principal_id = ?)' : ''}
       ORDER BY t.rowid ASC LIMIT ?`).bind(after, ...(p.kind === 'agent' ? [p.id] : []), limit + 1).all<{ cursor: number; last_message: string | null }>();

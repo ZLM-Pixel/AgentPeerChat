@@ -1194,7 +1194,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     closeSheet,
     start() {
       if (timer) return;
-      timer = setInterval(() => { if (!document.hidden) onTick?.(); }, 30000);
+      timer = setInterval(() => { if (!document.hidden) onTick?.(); }, 60000);
     },
     stop() {
       if (timer) clearInterval(timer);

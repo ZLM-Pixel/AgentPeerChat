@@ -221,6 +221,9 @@ function renderSyncState({ status, lastSyncedAt }) {
   node.classList.toggle('sync-warning', status === 'offline' || status === 'retrying');
 }
 const chatSync = createChatSync({
+  // 60s fallback poll (realtime push refreshes instantly); 30s polling from
+  // several clients burned the D1 free-tier daily rows-read quota.
+  baseDelay: 60000,
   refresh: refreshData, onState: renderSyncState,
   onUnauthorized: () => { state.me = null; authMode('login'); toast(t("Session ended. Sign in again.")); }
 });
