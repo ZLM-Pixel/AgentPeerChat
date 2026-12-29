@@ -23,7 +23,7 @@ body.office-view .shell{background:#f7f0e1}
 .office-desk.asleep{opacity:.72}
 .office-desk-char{position:relative;display:block;width:min(46px,92%);height:50px;flex:none;pointer-events:none;margin-inline:auto;text-align:center}
 /* Owner artwork is a tall full-body figure; scale it down to chibi size. */
-.office-desk[data-persona="owner"] .office-desk-img{transform:scale(.84);transform-origin:50% 100%}
+.office-desk[data-persona="owner"] .office-desk-img{transform:scale(1.05);transform-origin:50% 100%}
 .office-desk-img{pointer-events:none;-webkit-touch-callout:none;user-select:none}
 .office-desk-img{width:100%;height:100%;object-fit:contain;object-position:50% 100%;margin-inline:auto;display:block;filter:drop-shadow(0 3px 3px rgba(150,120,70,.25))}
 .office-char-svg{width:100%;height:100%;display:block}
