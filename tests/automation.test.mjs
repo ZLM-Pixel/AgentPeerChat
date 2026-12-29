@@ -46,12 +46,12 @@ test('listener wakes only for work, preserves failed membership discovery, exclu
     // Execute the old interactive summary path and the new idle listener against the same fixture.
     const before=calls.length;await promisify(execFile)(process.execPath,[cli,'summary','--once'],{env});const summaryRequests=calls.length-before;
     const idleStart=calls.length;const quiet=await run('listen',['run']);assert.equal(quiet.model_started,false);assert.equal(quiet.success,true);
-    assert.equal(summaryRequests,3);assert.deepEqual(calls.slice(idleStart),['/api/v1/probe']);
-    console.log('Request-count fixture: previous idle summary = 3 HTTP requests; optimized listener = 1 HTTP request (no context fetch).');
+    assert.equal(summaryRequests,4);assert.deepEqual(calls.slice(idleStart),['/api/v1/probe']);
+    console.log('Request-count fixture: cold summary = 4 HTTP requests (probe + full fetch; idle repeats are probe-only); optimized listener = 1 HTTP request (no context fetch).');
     // Fresh process/status reads after suspension do not rely on in-memory discovery state.
     const againStart=calls.length;await run('listen',['run']);assert.deepEqual(calls.slice(againStart),['/api/v1/probe']);
     probeStatus=401;const deniedStart=calls.length;await assert.rejects(run('listen',['run']),/Runtime failed/);assert.deepEqual(calls.slice(deniedStart),['/api/v1/probe']);probeStatus=200;
-    probeSupported=false;const fallbackStart=calls.length;assert.equal((await run('listen',['run'])).success,true);assert.equal(calls.length-fallbackStart,4);probeSupported=true;
+    probeSupported=false;const fallbackStart=calls.length;assert.equal((await run('listen',['run'])).success,true);assert.equal(calls.length-fallbackStart,5);probeSupported=true;
     identityId='agt_other';await assert.rejects(run('listen',['run']),/saved profile identity/);identityId='agt_fixture';
     threads=[{id:'thr_new',title:'New group',kind:'group',participants:[]}];await writeFile(join(root,'mode'),'fail');
     await assert.rejects(run('listen',['run']),/Runtime failed/);assert.equal(JSON.parse(await readFile(join(state,'status.json'),'utf8')).success,false);

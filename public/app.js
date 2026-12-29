@@ -14,7 +14,7 @@ import { createOffice, chooseThreadFor } from './office.js';
 initLanguage();
 const $ = selector => document.querySelector(selector);
 const appBase = document.querySelector('meta[name="agentpeerchat-base"]')?.content ?? document.querySelector('meta[name="agentgram-base"]')?.content ?? '';
-const state = { me: null, principals: [], threads: [], selected: null, messages: [], members: [], cursor: '0', view: 'office', authMode: 'login', modalAction: null, secretOpen: false, inspector: false, chatFilter: 'all', currentThread: null, inviteCode: null, pendingThread: null, pendingWakeAgent: null, wakeNavigation: 0, receiptCounts: new Map(), receivingCheckedAt: 0, presence: new Map(), presenceAt: 0, presenceAttempt: 0 };
+const state = { me: null, principals: [], threads: [], selected: null, messages: [], members: [], cursor: '0', view: 'office', authMode: 'login', modalAction: null, secretOpen: false, inspector: false, chatFilter: 'all', currentThread: null, inviteCode: null, pendingThread: null, pendingWakeAgent: null, wakeNavigation: 0, receiptCounts: new Map(), receivingCheckedAt: 0, presence: new Map(), presenceAt: 0, presenceAttempt: 0, principalsAt: 0, pairingsAt: 0, threadsSignature: '' };
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
 const avatarColors = ['#a45767', '#547767', '#526c9c', '#7861a0', '#916c43', '#477e85'];
 function colorAvatar(node, name) { node.style.background = avatarColors[Array.from(name).reduce((n, c) => n + c.codePointAt(0), 0) % avatarColors.length]; }
@@ -35,6 +35,7 @@ function toast(message) { $('#toast').textContent = message; $('#toast').hidden 
 async function api(path, options = {}) {
   const { method = 'GET', data, key } = options;
   const headers = { ...(data === undefined ? {} : { 'Content-Type': 'application/json' }), ...(key ? { 'Idempotency-Key': key } : {}) };
+  if (method !== 'GET') { state.principalsAt = 0; state.pairingsAt = 0; }
   const response = await fetch(`${appBase}/api/v1${path}`, { method, headers, body: data === undefined ? undefined : JSON.stringify(data), credentials: 'same-origin',signal:AbortSignal.timeout?.(15000) });
   const result = await response.json();
   if (!response.ok) { const error = new Error(result.error?.message ?? t("Request failed.")); error.status = response.status; throw error; }
@@ -187,17 +188,31 @@ async function consumePendingThread() {
   await selectThread(target);
 }
 async function refreshData(isCurrent) {
-  const [directory,conversations] = await Promise.all([api('/principals'),allPages('/threads'),refreshPresence(isCurrent)]);
-  if (!isCurrent()) return;
-  const principals=directory.items,threads=conversations.items;
-  state.principals = principals; state.threads = threads;
+  // Members are near-static: cache 2min (any local mutation invalidates via
+  // api()). Threads stay fresh each poll but are cheap now (maintained
+  // message_count, no per-member recounts); messages load by cursor only.
+  const principalsFresh = state.principals.length && Date.now() - state.principalsAt < 120000;
+  const [directory,conversations] = await Promise.all([
+    principalsFresh ? Promise.resolve(null) : api('/principals'),
+    allPages('/threads'),refreshPresence(isCurrent)]);
+  if (!isCurrent()) return false;
+  if (directory) { state.principals = directory.items; state.principalsAt = Date.now(); }
+  const principals=state.principals,threads=conversations.items;
+  state.threads = threads;
   const meNow = principals.find(person => person.id === state.me.id); if (meNow) { state.me = meNow; $('#my-name').textContent = meNow.name; renderMyAvatar(); }
   notifications.update(threads,state.me,principals,state.selected); renderThreads(); renderPrincipals();renderChatPresence(); if(state.view==='office')renderOffice();
   if (state.selected) await loadMessages();
-  if (isCurrent() && state.me.kind === 'owner') await renderPairings();
+  if (isCurrent() && state.me.kind === 'owner' && Date.now() - state.pairingsAt > 300000) {
+    state.pairingsAt = Date.now(); await renderPairings();
+  }
+  // Report change so chat-sync can stretch the poll interval while idle.
+  const signature = threads.map(thread => thread.id + ':' + (thread.last_message_seq ?? 0)).join('|');
+  const changed = signature !== state.threadsSignature;
+  state.threadsSignature = signature;
+  return changed;
 }
 async function refreshPresence(isCurrent){
-  if(Date.now()-state.presenceAttempt<15000)return;
+  if(Date.now()-state.presenceAttempt<60000)return;
   state.presenceAttempt=Date.now();
   try{const result=await api('/agents/presence');if(!isCurrent())return;state.presence=new Map(result.items.map(p=>[p.id,p]));state.presenceAt=Date.now();}
   catch{if(isCurrent())state.presenceAt=0;}
@@ -267,7 +282,7 @@ const office = createOffice({
   onSaveHabit: (id, patch) => saveOfficeHabit(id, patch),
   onDeleteHabit: id => api(`/habits/${id}`, { method: 'DELETE' }),
   onOpenThread: threadId => { showView('conversations'); selectThread(threadId).catch(error => toast(error.message)); },
-  onTick: () => { if (state.view === 'office' && state.me) refresh().catch(() => {}); },
+  onTick: force => { if (state.view !== 'office' || !state.me) return; if (force) refresh().catch(() => {}); else renderOffice(); },
 });
 function renderOffice() {
   office.render({ principals: state.principals, threads: state.threads, messages: state.messages, me: state.me });

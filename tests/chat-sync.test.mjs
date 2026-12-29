@@ -167,3 +167,20 @@ test('stopping before a scheduled refresh starts does not send a request', async
   f.sync.stop(); await initial;
   assert.equal(f.env.calls, 0);
 });
+
+test('idle polls back off adaptively and reset when something changes', async () => {
+  let changed = false;
+  const f = fixture(async () => changed);
+  await f.sync.start();
+  assert.equal(f.delay(), 60000);
+  await f.tick();
+  assert.equal(f.delay(), 120000);
+  await f.tick();
+  assert.equal(f.delay(), 240000);
+  await f.tick();
+  assert.equal(f.delay(), 300000);
+  changed = true;
+  await f.tick();
+  assert.equal(f.delay(), 30000);
+  f.sync.stop();
+});

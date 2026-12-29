@@ -856,7 +856,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
         saveDraft(); syncSendBtn();
         composerNote.textContent = t('✓ 已发送到群聊');
         setPanel('chat');
-        onTick?.();
+        onTick?.(true);
       } catch (error) {
         composerNote.textContent = error?.message ?? String(error);
       } finally { syncSendBtn(); }

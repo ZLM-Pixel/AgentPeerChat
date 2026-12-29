@@ -45,9 +45,13 @@ export function createChatSync({
         do {
           if (!isCurrent()) return;
           current.again = false;
-          await refresh(isCurrent);
+          const changed = await refresh(isCurrent);
           if (!isCurrent()) return;
-          lastSyncedAt = now(); failed = false; delay = baseDelay;
+          lastSyncedAt = now(); failed = false;
+          // Adaptive idle backoff: refresh() returning false means nothing
+          // changed, so stretch the fallback poll (realtime push and resume
+          // still refresh immediately). Undefined = changed (legacy callers).
+          delay = changed === false ? Math.min(Math.max(delay, baseDelay) * 2, 300000) : baseDelay;
         } while (current.again && isOnline() && (current.background || isVisible()));
       } catch (error) {
         if (!isCurrent()) return;
@@ -70,6 +74,6 @@ export function createChatSync({
   }
   return {
     start() { stop(); active = true; return requestRefresh(); },
-    stop, refresh: requestRefresh, pushRefresh: () => requestRefresh({background:true}), availabilityChanged, snapshot
+    stop, refresh: requestRefresh, pushRefresh: () => { delay = baseDelay; return requestRefresh({background:true}); }, availabilityChanged, snapshot
   };
 }

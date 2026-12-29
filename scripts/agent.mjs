@@ -84,8 +84,6 @@ async function singlePage(path, flags) {
   return request(`${path}?after=${flags[2] || '0'}&limit=100`);
 }
 async function summary() {
-  const [identity, messages, threads] = await Promise.all([request('/me'), pages('/inbox'), pages('/threads')]);
-  if (identity.principal.kind !== 'agent') throw new Error('Summary requires an Agent identity.');
   const requestedPath = process.env.AGENTPEERCHAT_SUMMARY_STATE || (process.env.AGENTPEERCHAT_CONFIG ? process.env.AGENTPEERCHAT_CONFIG + '.summary.json' : null);
   const profileCollision = requestedPath && process.env.AGENTPEERCHAT_CONFIG && resolve(requestedPath) === resolve(process.env.AGENTPEERCHAT_CONFIG);
   const path = profileCollision ? null : requestedPath;
@@ -100,13 +98,31 @@ async function summary() {
       if (error.code !== 'ENOENT') stateReadReason = error.code || 'INVALID_CACHE';
     }
   }
+  // Probe first: two indexed lookups (pending deliveries + membership
+  // cursor). Idle agents polling every 30s then cost a few D1 rows instead
+  // of /me + /inbox + /threads; full fetch only on pending/new membership,
+  // or hourly to refresh cached chat titles/participants.
+  let probe = null;
+  try { probe = await request('/probe'); } catch (error) { if (!/^404:/.test(error.message)) throw error; }
+  const cacheValid = probe && previous.url === base && previous.principal_id === probe.agent?.id
+    && Array.isArray(previous.chats) && typeof previous.membership_cursor === 'string';
+  if (cacheValid && !probe.pending && previous.membership_cursor === probe.membership_cursor
+      && Date.now() - (previous.threads_at || 0) < 3600000) {
+    return {checked_at: new Date().toISOString(), agent: probe.agent, pending_count: 0,
+      messages: [], new_chats: [], chats: previous.chats, poll_seconds: pollSeconds(),
+      summary_state: {persisted: true, ...(stateReadReason ? {recovered: true, previous_read_reason: stateReadReason} : {})}};
+  }
+  const [identity, messages, threads] = await Promise.all([request('/me'), pages('/inbox'), pages('/threads')]);
+  if (identity.principal.kind !== 'agent') throw new Error('Summary requires an Agent identity.');
   const seen = new Set(previous.url === base && previous.principal_id === identity.principal.id ? previous.thread_ids : []);
+  const chats = threads.map(thread => ({id:thread.id,title:thread.title,kind:thread.kind,participants:thread.participants}));
   const result = {checked_at: new Date().toISOString(), agent: {id:identity.principal.id,name:identity.principal.name}, pending_count:messages.length,
     messages, new_chats:threads.filter(thread => !seen.has(thread.id)).map(thread => ({id:thread.id,title:thread.title,kind:thread.kind,participants:thread.participants})),
-    chats:threads.map(thread => ({id:thread.id,title:thread.title,kind:thread.kind,participants:thread.participants})), poll_seconds:pollSeconds()};
+    chats, poll_seconds:pollSeconds()};
   if (profileCollision) result.summary_state = {persisted:false,reason:'PROFILE_COLLISION',warning:'Summary state must use a different file from the private connection profile. Messages remain available.'};
   if (path) {
-    const next = {url:base, principal_id:identity.principal.id, thread_ids:threads.map(thread=>thread.id)};
+    const next = {url:base, principal_id:identity.principal.id, thread_ids:threads.map(thread=>thread.id),
+      membership_cursor: probe?.membership_cursor, chats, threads_at: Date.now()};
     const temporary = path + '.' + randomUUID() + '.tmp';
     try {
       await mkdir(dirname(path),{recursive:true,mode:0o700});

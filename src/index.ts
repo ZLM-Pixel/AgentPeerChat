@@ -86,6 +86,10 @@ async function ensureHabitsOnce(env: Env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS habit_dismissals (
     thread_id TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
     created_at TEXT NOT NULL, PRIMARY KEY (thread_id, text))`).run();
+  // Incremental auto-summarize cursor: only owner messages past last_seq are
+  // scanned, so polling /habits with no new owner message reads ~2 rows.
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS habit_scan_state (
+    thread_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL DEFAULT 0)`).run();
 }
 async function dismissHabitText(env: Env, threadId: string | null, text: string) {
   await env.DB.prepare('INSERT OR IGNORE INTO habit_dismissals (thread_id, text, created_at) VALUES (?, ?, ?)')
@@ -130,11 +134,21 @@ export function extractHabitCandidates(text: string): string[] {
   }
   return found;
 }
-async function summarizeHabits(env: Env, threadId: string, ownerId: string) {
+async function summarizeHabits(env: Env, threadId: string, ownerId: string, force = false) {
   await ensureHabits(env);
+  // Incremental: snapshot the thread tail, scan only owner messages past the
+  // persisted cursor, then advance the cursor to the snapshot. No new
+  // messages => two single-row reads instead of a 300-message rescan.
+  const tail = await env.DB.prepare('SELECT last_message_seq FROM threads WHERE id = ?')
+    .bind(threadId).first<{ last_message_seq: number | null }>();
+  const snapshot = tail?.last_message_seq ?? 0;
+  const state = force ? null : await env.DB.prepare('SELECT last_seq FROM habit_scan_state WHERE thread_id = ?')
+    .bind(threadId).first<{ last_seq: number }>();
+  const lastSeq = state?.last_seq ?? 0;
+  if (!force && snapshot <= lastSeq) return 0;
   const { results } = await env.DB.prepare(
-    "SELECT content FROM messages WHERE thread_id = ? AND sender_id = ? AND type = 'text' ORDER BY seq DESC LIMIT 300")
-    .bind(threadId, ownerId).all<{ content: string }>();
+    "SELECT content FROM messages WHERE thread_id = ? AND sender_id = ? AND type = 'text' AND seq > ? AND seq <= ? ORDER BY seq DESC LIMIT 300")
+    .bind(threadId, ownerId, lastSeq, snapshot).all<{ content: string }>();
   const existing = new Set((await listHabits(env, threadId)).map((h: any) => h.text));
   // Never regenerate a text the owner already deleted or edited away.
   for (const text of await dismissedHabitTexts(env, threadId)) existing.add(text);
@@ -158,6 +172,10 @@ async function summarizeHabits(env: Env, threadId: string, ownerId: string) {
       if (inserted.meta?.changes) added++;
     }
   }
+  await env.DB.prepare(`INSERT INTO habit_scan_state (thread_id, last_seq) VALUES (?, ?)
+    ON CONFLICT(thread_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)`)
+    .bind(threadId, snapshot).run();
+  if (added) habitsCache.clear();
   return added;
 }
 async function seedHabits(env: Env, threadId: string, createdBy: string) {
@@ -172,11 +190,20 @@ async function seedHabits(env: Env, threadId: string, createdBy: string) {
   await env.DB.batch(presets.map(text =>
     env.DB.prepare('INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(id('habit'), threadId, text, createdBy, at, at)));
+  habitsCache.clear();
 }
+// Habits change rarely but are read on every thread poll; cache per isolate
+// for 60s and invalidate on any habit mutation in this isolate. Another
+// isolate may serve a list up to 60s stale, which is fine for preferences.
+const habitsCache = new Map<string, { at: number; items: unknown[] }>();
 async function listHabits(env: Env, threadId: string | null) {
+  const key = threadId ?? '';
+  const cached = habitsCache.get(key);
+  if (cached && Date.now() - cached.at < 60_000) return cached.items;
   const { results } = await env.DB.prepare(
     'SELECT id, thread_id, text, created_by, created_at, updated_at, status, source FROM habits WHERE (? IS NULL OR thread_id = ? OR thread_id IS NULL) ORDER BY created_at, id LIMIT 200')
     .bind(threadId, threadId).all();
+  habitsCache.set(key, { at: Date.now(), items: results });
   return results;
 }
 
@@ -302,9 +329,9 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     if (path === '/habits' && method === 'GET') {
       const threadId = url.searchParams.get('thread_id');
       if (threadId) { await threadAccess(env, threadId, p); await seedHabits(env, threadId, p.id);
-        // Auto-summarize rescans 300 owner messages; the office polls this
-        // endpoint, so throttle the scan (POST /habits/summarize forces it).
-        if (p.kind === 'owner' && Date.now() - (lastSummarizeAt.get(threadId) ?? 0) > 5 * 60_000) {
+        // Auto-summarize is incremental (cursor in habit_scan_state); the
+        // 60s guard just avoids redundant checks from polling clients.
+        if (p.kind === 'owner' && Date.now() - (lastSummarizeAt.get(threadId) ?? 0) > 60_000) {
           lastSummarizeAt.set(threadId, Date.now());
           await summarizeHabits(env, threadId, p.id);
         } }
@@ -318,7 +345,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       const threadId = str(b.thread_id, 'thread_id', 80);
       await threadAccess(env, threadId, p);
       await seedHabits(env, threadId, p.id);
-      const added = await summarizeHabits(env, threadId, p.id);
+      const added = await summarizeHabits(env, threadId, p.id, true);
       return json({ added, items: await listHabits(env, threadId) });
     }
     if (path === '/habits' && method === 'POST') {
@@ -332,6 +359,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       await undismissHabitText(env, threadId, text);
       await env.DB.prepare('INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(habitId, threadId, text, p.id, at, at).run();
+      habitsCache.clear();
       return json({ habit: { id: habitId, thread_id: threadId, text, created_by: p.id, created_at: at, updated_at: at } }, 201);
     }
     const habitMatch = /^\/habits\/([^/]+)$/.exec(path);
@@ -347,6 +375,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
           env.DB.prepare('INSERT OR IGNORE INTO habit_dismissals (thread_id, text, created_at) VALUES (?, ?, ?)')
             .bind(row.thread_id ?? '', row.text, now()),
         ]);
+        habitsCache.clear();
         return json({ ok: true });
       }
       const b = await body(request);
@@ -363,6 +392,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       } else if (status === 'confirmed') {
         await undismissHabitText(env, row.thread_id, text);
       }
+      habitsCache.clear();
       return json({ habit: { ...row, text, status } });
     }
     fail(404, 'not_found', 'Not found.');
@@ -705,6 +735,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
           const at = now();
           await env.DB.prepare('INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
             .bind(id('habit'), threadId, habitText, p.id, at, at).run();
+          habitsCache.clear();
         }
       }
     }
