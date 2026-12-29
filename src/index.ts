@@ -69,6 +69,29 @@ async function ensureHabits(env: Env) {
   const names = new Set(cols.results.map(c => c.name));
   if (!names.has('status')) await env.DB.prepare("ALTER TABLE habits ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'").run();
   if (!names.has('source')) await env.DB.prepare("ALTER TABLE habits ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'").run();
+  // Tombstones for habit texts the owner already processed (deleted, or
+  // edited away). Auto-summarize rescans old owner messages on every list,
+  // so without this a deleted candidate is immediately regenerated from the
+  // same message and deletion looks like it never happened. thread_id ''
+  // means a global (thread-less) habit.
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS habit_dismissals (
+    thread_id TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
+    created_at TEXT NOT NULL, PRIMARY KEY (thread_id, text))`).run();
+}
+async function dismissHabitText(env: Env, threadId: string | null, text: string) {
+  await env.DB.prepare('INSERT OR IGNORE INTO habit_dismissals (thread_id, text, created_at) VALUES (?, ?, ?)')
+    .bind(threadId ?? '', text, now()).run();
+}
+async function undismissHabitText(env: Env, threadId: string | null, text: string) {
+  // Explicit re-add (manual create / 「记住：」/ confirm) wins over a tombstone.
+  await env.DB.prepare("DELETE FROM habit_dismissals WHERE text = ? AND thread_id IN ('', ?)")
+    .bind(text, threadId ?? '').run();
+}
+async function dismissedHabitTexts(env: Env, threadId: string) {
+  const { results } = await env.DB.prepare(
+    "SELECT text FROM habit_dismissals WHERE thread_id = ? OR thread_id = ''")
+    .bind(threadId).all<{ text: string }>();
+  return new Set(results.map(r => r.text));
 }
 // Auto-summarize: scan the owner's own group messages for correction /
 // preference statements and turn them into pending habit candidates.
@@ -104,6 +127,8 @@ async function summarizeHabits(env: Env, threadId: string, ownerId: string) {
     "SELECT content FROM messages WHERE thread_id = ? AND sender_id = ? AND type = 'text' ORDER BY seq DESC LIMIT 300")
     .bind(threadId, ownerId).all<{ content: string }>();
   const existing = new Set((await listHabits(env, threadId)).map((h: any) => h.text));
+  // Never regenerate a text the owner already deleted or edited away.
+  for (const text of await dismissedHabitTexts(env, threadId)) existing.add(text);
   let added = 0;
   for (const row of results) {
     let text = '';
@@ -113,9 +138,15 @@ async function summarizeHabits(env: Env, threadId: string, ownerId: string) {
       if (existing.has(candidate) || added >= 20) continue;
       existing.add(candidate);
       const at = now();
-      await env.DB.prepare('INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at, status, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(id('habit'), threadId, candidate, ownerId, at, at, 'pending', 'auto').run();
-      added++;
+      // Guarded insert: concurrent list/summarize calls must not duplicate
+      // a candidate, and a delete racing this scan must not resurrect it.
+      const inserted = await env.DB.prepare(
+        `INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at, status, source)
+         SELECT ?, ?, ?, ?, ?, ?, 'pending', 'auto'
+         WHERE NOT EXISTS (SELECT 1 FROM habits WHERE thread_id = ? AND text = ?)
+           AND NOT EXISTS (SELECT 1 FROM habit_dismissals WHERE text = ? AND (thread_id = ? OR thread_id = ''))`)
+        .bind(id('habit'), threadId, candidate, ownerId, at, at, threadId, candidate, candidate, threadId).run();
+      if (inserted.meta?.changes) added++;
     }
   }
   return added;
@@ -123,8 +154,13 @@ async function summarizeHabits(env: Env, threadId: string, ownerId: string) {
 async function seedHabits(env: Env, threadId: string, createdBy: string) {
   const existing = await env.DB.prepare('SELECT 1 FROM habits WHERE thread_id = ? LIMIT 1').bind(threadId).first();
   if (existing) return;
+  // If the owner deleted every habit, tombstones stop the presets from
+  // being seeded all over again.
+  const dismissed = await dismissedHabitTexts(env, threadId);
+  const presets = HABIT_PRESETS.filter(text => !dismissed.has(text));
+  if (!presets.length) return;
   const at = now();
-  await env.DB.batch(HABIT_PRESETS.map(text =>
+  await env.DB.batch(presets.map(text =>
     env.DB.prepare('INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(id('habit'), threadId, text, createdBy, at, at)));
 }
@@ -279,6 +315,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       const threadId = b.thread_id == null ? null : str(b.thread_id, 'thread_id', 80);
       if (threadId) await threadAccess(env, threadId, p);
       const habitId = id('habit'), at = now();
+      await undismissHabitText(env, threadId, text);
       await env.DB.prepare('INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(habitId, threadId, text, p.id, at, at).run();
       return json({ habit: { id: habitId, thread_id: threadId, text, created_by: p.id, created_at: at, updated_at: at } }, 201);
@@ -289,7 +326,13 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       const row = await env.DB.prepare('SELECT * FROM habits WHERE id = ?').bind(habitMatch[1]).first<any>();
       if (!row) fail(404, 'not_found', 'Habit not found.');
       if (method === 'DELETE') {
-        await env.DB.prepare('DELETE FROM habits WHERE id = ?').bind(habitMatch[1]).run();
+        // Delete for real, and tombstone the text so the next auto-summarize
+        // scan of old owner messages does not regenerate it as pending.
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM habits WHERE id = ?').bind(habitMatch[1]),
+          env.DB.prepare('INSERT OR IGNORE INTO habit_dismissals (thread_id, text, created_at) VALUES (?, ?, ?)')
+            .bind(row.thread_id ?? '', row.text, now()),
+        ]);
         return json({ ok: true });
       }
       const b = await body(request);
@@ -298,6 +341,14 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       const status = b.status === undefined ? row.status : str(b.status, 'status', 20);
       if (!['pending', 'confirmed'].includes(status)) fail(400, 'invalid_status', 'Status must be pending or confirmed.');
       await env.DB.prepare('UPDATE habits SET text = ?, status = ?, updated_at = ? WHERE id = ?').bind(text, status, now(), habitMatch[1]).run();
+      if (text !== row.text) {
+        // Edited away: the old (often fragment) text must not come back as
+        // a fresh pending candidate; the new text is explicitly wanted.
+        await dismissHabitText(env, row.thread_id, row.text);
+        await undismissHabitText(env, row.thread_id, text);
+      } else if (status === 'confirmed') {
+        await undismissHabitText(env, row.thread_id, text);
+      }
       return json({ habit: { ...row, text, status } });
     }
     fail(404, 'not_found', 'Not found.');
@@ -633,6 +684,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
       if (habitText) {
         await ensureHabits(env);
         const dupe = await env.DB.prepare('SELECT 1 FROM habits WHERE thread_id = ? AND text = ?').bind(threadId, habitText).first();
+        await undismissHabitText(env, threadId, habitText);
         if (!dupe) {
           const at = now();
           await env.DB.prepare('INSERT INTO habits (id, thread_id, text, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
