@@ -379,6 +379,19 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
   let deskRow = null, chatFlow = null, capsule = null, composerInput = null, composerBtn = null, composerNote = null;
   let panel = 'chat'; // chat | files | ideas | tasks | voice — state kept across switches
   let panelBox = null, toolBtns = {}, pendingFile = null, attachBar = null, filesCache = null, habitsCache = null, draftRestoredFor = null;
+  // Habit panel interaction state lives outside renderPanel so polling
+  // refreshes (render -> renderPanel) cannot wipe selection/edit state.
+  const habitSelected = new Set();
+  let habitEditing = null; // { id, text }
+  let habitDeletingId = null;
+  let habitBusy = false;
+  let habitError = '';
+  let habitAddText = '';
+  let habitBatchArmed = false;
+  let habitsPanelBuilt = false;
+  const habitInteracting = () => habitBusy || habitEditing !== null || habitDeletingId !== null || habitBatchArmed
+    || (panelBox && document.activeElement && panelBox.contains(document.activeElement)
+      && document.activeElement.classList?.contains('office-habit-input'));
   const draftKey = () => 'office-draft:' + (lastData?.me?.id ?? 'me');
   const seenKey = () => 'office-seen:' + (lastData?.me?.id ?? 'me');
   function saveDraft() { try { localStorage.setItem(draftKey(), composerInput?.value ?? ''); } catch {} }
@@ -401,7 +414,7 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     if (chatFlow) chatFlow.hidden = next !== 'chat';
     if (panelBox) panelBox.hidden = next === 'chat';
     if (next === 'chat') markSeen();
-    renderPanel();
+    renderPanel(true);
   }
   function markSeen() {
     const items = lastData ? recentActivity(lastData.threads, lastData.messages, 1) : [];
@@ -449,8 +462,12 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     attachBar.append(chip);
     syncSendBtn();
   }
-  function renderPanel() {
+  function renderPanel(force = false) {
     if (!panelBox || panel === 'chat' || !lastData) return;
+    // Polling refreshes must not rebuild the habits panel mid-interaction:
+    // that used to reset selection, edit boxes and delete confirms.
+    if (!force && panel === 'habits' && (habitsPanelBuilt || habitInteracting())) return;
+    if (panel !== 'habits') habitsPanelBuilt = false;
     const { principals, threads, messages, me, now } = lastData;
     panelBox.replaceChildren();
     if (panel === 'files') {
@@ -502,19 +519,36 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
         panelBox.append(chip);
       }
     } else if (panel === 'habits') {
+      habitsPanelBuilt = true;
       panelBox.append(el('h3', 'office-panel-title', '🧠 ' + t('我的习惯')));
       panelBox.append(el('p', 'office-panel-hint', t('系统会自动从你的发言里总结习惯，你确认后同事发言会自动调用；群里说「记住：xxx」也会存。')));
       const list = el('div', 'office-panel-list');
       panelBox.append(list);
-      const selectedHabits = new Set();
+      const fail = error => { habitError = error?.message ?? String(error); };
+      const refreshHabits = () => { renderPanel(true); };
+      const mutate = async (action, applyLocal) => {
+        if (habitBusy) return false;
+        habitBusy = true; habitError = '';
+        try {
+          await action();
+          if (habitsCache && applyLocal) habitsCache = applyLocal(habitsCache);
+          habitBusy = false;
+          refreshHabits();
+          return true;
+        } catch (error) {
+          habitBusy = false; fail(error); refreshHabits();
+          return false;
+        }
+      };
       const renderHabits = items => {
         list.replaceChildren();
+        if (habitError) list.append(el('p', 'office-habit-error-banner', '⚠️ ' + habitError));
         if (!items) { list.append(el('p', 'office-flow-empty', t('正在总结…'))); return; }
         const pending = items.filter(h => h.status === 'pending');
         const confirmed = items.filter(h => h.status !== 'pending');
-        for (const id of [...selectedHabits]) if (!pending.some(h => h.id === id)) selectedHabits.delete(id);
+        for (const id of [...habitSelected]) if (!pending.some(h => h.id === id)) habitSelected.delete(id);
         if (pending.length) {
-          list.append(el('p', 'office-panel-hint', '✨ ' + t('自动总结待确认')));
+          list.append(el('p', 'office-panel-hint', '✨ ' + t('自动总结待确认') + '（' + pending.length + '）'));
           const batch = el('div', 'office-habit-batch');
           const selectAll = el('input', 'office-habit-check'); selectAll.type = 'checkbox';
           selectAll.setAttribute('aria-label', t('全选'));
@@ -524,35 +558,43 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
           const batchOk = el('button', 'office-habit-btn ok', t('批量确认')); batchOk.type = 'button';
           const batchDel = el('button', 'office-habit-btn danger', t('批量删除')); batchDel.type = 'button';
           const syncBatch = () => {
-            const n = selectedHabits.size;
+            const n = habitSelected.size;
             selectAll.checked = n > 0 && n === pending.length;
             selectAll.indeterminate = n > 0 && n < pending.length;
-            count.textContent = n ? t('已选') + ' ' + n + ' ' + t('条') : '';
-            batchOk.disabled = !n; batchDel.disabled = !n;
-            list.querySelectorAll('.office-habit-check[data-habit-id]').forEach(box => { box.checked = selectedHabits.has(box.dataset.habitId); });
+            count.textContent = habitBusy ? t('处理中…') : n ? t('已选') + ' ' + n + ' ' + t('条') : '';
+            batchOk.disabled = !n || habitBusy; batchDel.disabled = !n || habitBusy;
+            selectAll.disabled = habitBusy;
+            if (!habitBatchArmed) batchDel.textContent = t('批量删除');
+            list.querySelectorAll('.office-habit-check[data-habit-id]').forEach(box => { box.checked = habitSelected.has(box.dataset.habitId); box.disabled = habitBusy; });
           };
           selectAll.addEventListener('change', () => {
-            selectedHabits.clear();
-            if (selectAll.checked) for (const habit of pending) selectedHabits.add(habit.id);
+            habitSelected.clear(); habitBatchArmed = false;
+            if (selectAll.checked) for (const habit of pending) habitSelected.add(habit.id);
             syncBatch();
           });
-          const runBatch = async action => {
-            const ids = [...selectedHabits]; if (!ids.length) return;
-            batchOk.disabled = true; batchDel.disabled = true; selectAll.disabled = true;
-            for (const id of ids) { try { await action(id); } catch {} }
-            selectedHabits.clear(); habitsCache = null; renderPanel();
+          const runBatch = async (action, applyLocal) => {
+            const ids = [...habitSelected]; if (!ids.length || habitBusy) return;
+            habitBusy = true; habitError = ''; habitBatchArmed = false; syncBatch();
+            const failed = [];
+            for (const id of ids) {
+              try { await action(id); habitSelected.delete(id); if (habitsCache) habitsCache = applyLocal(habitsCache, id); }
+              catch (error) { failed.push(error); }
+            }
+            habitBusy = false;
+            if (failed.length) habitError = t('有') + ' ' + failed.length + ' ' + t('条没处理成功：') + (failed[0]?.message ?? String(failed[0]));
+            refreshHabits();
           };
-          batchOk.addEventListener('click', () => runBatch(id => onSaveHabit?.(id, { status: 'confirmed' })));
-          let batchArmed = false;
+          batchOk.addEventListener('click', () => runBatch(
+            id => onSaveHabit?.(id, { status: 'confirmed' }),
+            (cache, id) => cache.map(h => h.id === id ? { ...h, status: 'confirmed' } : h)));
           batchDel.addEventListener('click', () => {
-            if (!batchArmed) {
-              batchArmed = true;
-              batchDel.textContent = t('确认删除') + ' ' + selectedHabits.size + ' ' + t('条？');
-              setTimeout(() => { batchArmed = false; batchDel.textContent = t('批量删除'); }, 4000);
+            if (!habitBatchArmed) {
+              habitBatchArmed = true;
+              batchDel.textContent = t('确认删除') + ' ' + habitSelected.size + ' ' + t('条？');
+              setTimeout(() => { if (habitBatchArmed) { habitBatchArmed = false; batchDel.textContent = t('批量删除'); } }, 6000);
               return;
             }
-            batchArmed = false; batchDel.textContent = t('批量删除');
-            runBatch(id => onDeleteHabit?.(id));
+            runBatch(id => onDeleteHabit?.(id), (cache, id) => cache.filter(h => h.id !== id));
           });
           batch.append(selectLabel, count, batchOk, batchDel);
           list.append(batch);
@@ -562,80 +604,102 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
         for (const habit of pending) {
           const row = el('div', 'office-habit-row pending');
           const check = el('input', 'office-habit-check'); check.type = 'checkbox';
-          check.dataset.habitId = habit.id; check.checked = selectedHabits.has(habit.id);
+          check.dataset.habitId = habit.id; check.checked = habitSelected.has(habit.id); check.disabled = habitBusy;
           check.setAttribute('aria-label', t('选择这条习惯'));
           check.addEventListener('change', () => {
-            if (check.checked) selectedHabits.add(habit.id); else selectedHabits.delete(habit.id);
+            if (check.checked) habitSelected.add(habit.id); else habitSelected.delete(habit.id);
+            habitBatchArmed = false;
             list._syncHabitBatch?.();
           });
           row.append(check, el('span', 'office-habit-text', habit.text));
-          const ok = el('button', 'office-habit-btn ok', t('确认')); ok.type = 'button';
-          ok.addEventListener('click', async () => { await onSaveHabit?.(habit.id, { status: 'confirmed' }); habitsCache = null; renderPanel(); });
-          const no = el('button', 'office-habit-btn', t('删除')); no.type = 'button';
-          no.addEventListener('click', async () => { await onDeleteHabit?.(habit.id); habitsCache = null; renderPanel(); });
+          const ok = el('button', 'office-habit-btn ok', t('确认')); ok.type = 'button'; ok.disabled = habitBusy;
+          ok.addEventListener('click', () => mutate(
+            () => onSaveHabit?.(habit.id, { status: 'confirmed' }),
+            cache => cache.map(h => h.id === habit.id ? { ...h, status: 'confirmed' } : h)));
+          const no = el('button', 'office-habit-btn danger', t('删除')); no.type = 'button'; no.disabled = habitBusy;
+          no.addEventListener('click', () => mutate(
+            () => onDeleteHabit?.(habit.id),
+            cache => { habitSelected.delete(habit.id); return cache.filter(h => h.id !== habit.id); }));
           row.append(ok, no); list.append(row);
         }
+        if (confirmed.length) list.append(el('p', 'office-panel-hint', '✅ ' + t('已生效') + '（' + confirmed.length + '）'));
         if (!confirmed.length && !pending.length) list.append(el('p', 'office-flow-empty', t('还没有习惯，多聊聊会自动总结。')));
         for (const habit of confirmed) {
           const row = el('div', 'office-habit-row');
-          const showRow = () => {
-            row.replaceChildren(el('span', 'office-habit-text', habit.text));
-            const edit = el('button', 'office-habit-btn', t('编辑')); edit.type = 'button';
-            edit.addEventListener('click', showEdit);
-            const del = el('button', 'office-habit-btn danger', t('删除')); del.type = 'button';
-            del.addEventListener('click', showDelete);
-            row.append(edit, del);
-          };
-          const showError = error => {
-            const note = el('span', 'office-habit-error', error?.message ?? String(error));
-            row.append(note);
-          };
-          const showEdit = () => {
-            const input = el('input', 'office-habit-input'); input.value = habit.text;
+          if (habitEditing?.id === habit.id) {
+            const input = el('input', 'office-habit-input'); input.value = habitEditing.text;
             input.setAttribute('aria-label', t('编辑习惯'));
-            const save = el('button', 'office-habit-btn ok', t('保存')); save.type = 'button';
-            const cancel = el('button', 'office-habit-btn', t('取消')); cancel.type = 'button';
-            cancel.addEventListener('click', showRow);
+            input.addEventListener('input', () => { habitEditing.text = input.value; });
+            const save = el('button', 'office-habit-btn ok', t('保存')); save.type = 'button'; save.disabled = habitBusy;
+            const cancel = el('button', 'office-habit-btn', t('取消')); cancel.type = 'button'; cancel.disabled = habitBusy;
+            cancel.addEventListener('click', () => { habitEditing = null; refreshHabits(); });
             save.addEventListener('click', async () => {
               const text = input.value.trim(); if (!text) { input.focus(); return; }
-              save.disabled = true; cancel.disabled = true;
-              try { await onSaveHabit?.(habit.id, { text }); habitsCache = null; renderPanel(); }
-              catch (error) { save.disabled = false; cancel.disabled = false; showError(error); }
+              const done = await mutate(() => onSaveHabit?.(habit.id, { text }),
+                cache => cache.map(h => h.id === habit.id ? { ...h, text } : h));
+              if (done) habitEditing = null;
+              refreshHabits();
             });
-            input.addEventListener('keydown', event => { if (event.key === 'Enter') save.click(); if (event.key === 'Escape') showRow(); });
-            row.replaceChildren(input, save, cancel);
-            input.focus(); input.select();
-          };
-          const showDelete = () => {
-            const label = el('span', 'office-habit-text', t('删除这条习惯？'));
-            const yes = el('button', 'office-habit-btn danger', t('确认删除')); yes.type = 'button';
-            const cancel = el('button', 'office-habit-btn', t('取消')); cancel.type = 'button';
-            cancel.addEventListener('click', showRow);
+            input.addEventListener('keydown', event => { if (event.key === 'Enter') save.click(); if (event.key === 'Escape') cancel.click(); });
+            row.append(input, save, cancel);
+            list.append(row);
+            if (document.activeElement !== input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+            continue;
+          }
+          if (habitDeletingId === habit.id) {
+            row.append(el('span', 'office-habit-text', t('删除这条习惯？')));
+            const yes = el('button', 'office-habit-btn danger', t('确认删除')); yes.type = 'button'; yes.disabled = habitBusy;
+            const cancel = el('button', 'office-habit-btn', t('取消')); cancel.type = 'button'; cancel.disabled = habitBusy;
+            cancel.addEventListener('click', () => { habitDeletingId = null; refreshHabits(); });
             yes.addEventListener('click', async () => {
-              yes.disabled = true; cancel.disabled = true;
-              try { await onDeleteHabit?.(habit.id); habitsCache = null; renderPanel(); }
-              catch (error) { yes.disabled = false; cancel.disabled = false; showError(error); }
+              const done = await mutate(() => onDeleteHabit?.(habit.id),
+                cache => cache.filter(h => h.id !== habit.id));
+              if (done) habitDeletingId = null;
+              refreshHabits();
             });
-            row.replaceChildren(label, yes, cancel);
-            yes.focus();
-          };
-          showRow();
+            row.append(yes, cancel);
+            list.append(row);
+            continue;
+          }
+          row.append(el('span', 'office-habit-text', habit.text));
+          const edit = el('button', 'office-habit-btn', t('编辑')); edit.type = 'button'; edit.disabled = habitBusy;
+          edit.addEventListener('click', () => { habitEditing = { id: habit.id, text: habit.text }; habitDeletingId = null; refreshHabits(); });
+          const del = el('button', 'office-habit-btn danger', t('删除')); del.type = 'button'; del.disabled = habitBusy;
+          del.addEventListener('click', () => { habitDeletingId = habit.id; habitEditing = null; refreshHabits(); });
+          row.append(edit, del);
           list.append(row);
         }
       };
       renderHabits(habitsCache);
-      onListHabits?.().then(items => { habitsCache = items; if (panel === 'habits') renderHabits(items); })
-        .catch(error => { list.replaceChildren(el('p', 'office-flow-empty', error?.message ?? String(error))); });
+      const signature = items => (items ?? []).map(h => h.id + ':' + h.status + ':' + h.text).join('|');
+      onListHabits?.().then(items => {
+        const changed = signature(items) !== signature(habitsCache);
+        habitsCache = items;
+        // Don't yank the panel out from under an in-progress edit/delete.
+        if (panel === 'habits' && changed && !habitInteracting()) renderHabits(items);
+      }).catch(error => { if (!habitsCache) { fail(error); if (panel === 'habits') renderHabits([]); } });
       const actions = el('div', 'office-habit-actions');
-      const sum = el('button', 'office-habit-btn ok', '✨ ' + t('立即总结')); sum.type = 'button';
-      sum.addEventListener('click', async () => { sum.disabled = true; sum.textContent = t('总结中…');
-        try { habitsCache = await onSummarizeHabits?.(); } catch {}
-        if (panel === 'habits') renderPanel(); });
+      const sum = el('button', 'office-habit-btn ok', '✨ ' + t('立即总结')); sum.type = 'button'; sum.disabled = habitBusy;
+      sum.addEventListener('click', async () => {
+        if (habitBusy) return;
+        habitBusy = true; habitError = ''; sum.disabled = true; sum.textContent = t('总结中…');
+        try { habitsCache = await onSummarizeHabits?.(); }
+        catch (error) { fail(error); }
+        habitBusy = false;
+        if (panel === 'habits') refreshHabits();
+      });
       const addInput = el('input', 'office-habit-input');
       addInput.placeholder = t('手动补充一条习惯…');
-      const add = el('button', 'office-habit-btn', t('添加')); add.type = 'button';
-      add.addEventListener('click', async () => { const text = addInput.value.trim(); if (!text) return;
-        await onSaveHabit?.(null, { text }); habitsCache = null; renderPanel(); });
+      addInput.value = habitAddText;
+      addInput.addEventListener('input', () => { habitAddText = addInput.value; });
+      const add = el('button', 'office-habit-btn', t('添加')); add.type = 'button'; add.disabled = habitBusy;
+      const doAdd = async () => {
+        const text = addInput.value.trim(); if (!text || habitBusy) return;
+        const done = await mutate(() => onSaveHabit?.(null, { text }), null);
+        if (done) { habitAddText = ''; habitsCache = null; refreshHabits(); }
+      };
+      add.addEventListener('click', doAdd);
+      addInput.addEventListener('keydown', event => { if (event.key === 'Enter') doAdd(); });
       actions.append(sum, addInput, add);
       panelBox.append(actions);
     } else if (panel === 'voice') {

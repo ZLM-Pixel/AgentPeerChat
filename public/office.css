@@ -162,3 +162,5 @@ body.office-view .shell{background:#f7f0e1}
 .office-habit-input{flex:1;min-width:0;border:1px solid #e3cf9f;border-radius:999px;padding:7px 12px;font-size:13px;background:#fff}
 .office-habit-error{flex-basis:100%;font-size:12px;color:#b23a3a}
 .office-habit-row{flex-wrap:wrap}
+.office-habit-error-banner{background:#fdf0f0;border:1px solid #e8b4b4;color:#b23a3a;border-radius:12px;padding:8px 10px;font-size:13px;margin:0}
+.office-habit-batch{position:sticky;top:0;background:#fffaf0;padding:6px 0;z-index:1}
