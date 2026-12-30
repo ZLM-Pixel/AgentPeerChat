@@ -60,7 +60,8 @@ const HABIT_PRESETS = [
   '改图不改变原构图，眼神柔和不要瞪眼，手指要像女生的手',
   '说「从头开始」只用原图和指定模板，不参考之前生成的图',
 ];
-// D1 free-tier daily row quotas are easy to burn with per-request DDL:
+// D1 free-tier daily row quotas (5M rows read/day, reset 00:00 UTC)
+// are easy to burn with per-request DDL:
 // ensureHabits ran on every thread/habits read (the office polls every 30s).
 // Run the schema checks once per isolate; a fresh isolate re-checks.
 let habitsEnsured: Promise<void> | null = null;
