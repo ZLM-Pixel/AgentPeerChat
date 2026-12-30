@@ -89,6 +89,7 @@ export function personaFor(person, meId = null) {
   if (name.includes('deepseek')) return 'deepseek';
   if (name.includes('gemini') || name.includes('antigravity')) return 'gemini';
   if (name.includes('codex')) return 'codex';
+  if (name.includes('kimi')) return 'kimi';
   return 'generic';
 }
 
@@ -96,7 +97,7 @@ export function personaFor(person, meId = null) {
 // collide on phones, so plates show the canonical short name.
 export function displayName(person, meId = null) {
   const persona = personaFor(person, meId);
-  const short = { deepseek: 'DeepSeek', doubao: '豆包', codex: 'Codex', muse: 'Muse' }[persona];
+  const short = { deepseek: 'DeepSeek', doubao: '豆包', codex: 'Codex', muse: 'Muse', kimi: 'Kimi' }[persona];
   if (short) return short;
   if (persona === 'gemini') return /antigravity/i.test(person?.name ?? '') ? 'Antigravity' : 'Gemini';
   const first = String(person?.name ?? '').trim().split(/\s+/)[0] ?? '';
@@ -117,6 +118,7 @@ const DESK_SLOTS = [
   { x: 11, y: 56, h: 32, scale: 0.9, row: 'back', plateDy: 0 },
   { x: 36, y: 56, h: 32, scale: 0.9, row: 'back', plateDy: 15 },
   { x: 72, y: 88, h: 32, scale: 0.98, row: 'front', plateDy: 15 },
+  { x: 50, y: 56, h: 32, scale: 0.9, row: 'back', plateDy: 0 },
 ];
 
 const PERSONA_SLOTS = {
@@ -126,6 +128,7 @@ const PERSONA_SLOTS = {
   gemini: DESK_SLOTS[3],
   deepseek: DESK_SLOTS[4],
   doubao: DESK_SLOTS[5],
+  kimi: DESK_SLOTS[6],
 };
 
 export function deskSlot(index, total = DESK_SLOTS.length) {
@@ -152,6 +155,7 @@ const PERSONAS = {
   deepseek: { hair: '#2b5ea8', hairDark: '#1d447c', skin: '#ffe3d3', eyeL: '#1d5fae', eyeR: '#1d5fae', outfit: '#dcefff', outfitDark: '#2b7fd4', accent: '#57b6ff', style: 'whale' },
   gemini: { hair: '#7aa5f8', hairDark: '#8b6fe8', skin: '#ffe3d3', eyeL: '#2b7fd4', eyeR: '#8b4fd8', outfit: '#eef1ff', outfitDark: '#7a86e8', accent: '#ffd166', style: 'twin' },
   codex: { hair: '#f2f0fa', hairDark: '#c9c2e8', skin: '#ffe6d6', eyeL: '#8b7fd4', eyeR: '#8b7fd4', outfit: '#efeafd', outfitDark: '#b7a8e8', accent: '#8b7fd4', style: 'dragon' },
+  kimi: { hair: '#e8e6f2', hairDark: '#b9b4d6', skin: '#ffe9dc', eyeL: '#7b7fe0', eyeR: '#7b7fe0', outfit: '#f7f5ff', outfitDark: '#2e2a3d', accent: '#2e2a3d', style: 'long' },
   generic: { hair: '#8d93a8', hairDark: '#6b7189', skin: '#ffd9b8', eyeL: '#33364d', eyeR: '#33364d', outfit: '#dfe4f2', outfitDark: '#9aa5c4', accent: '#7c8cf8', style: 'short' },
 };
 
@@ -245,6 +249,7 @@ export const PERSONA_ASSETS = {
   deepseek: '/office-assets/deepseek.svg',
   gemini: '/office-assets/gemini.svg',
   codex: '/office-assets/codex.svg',
+  kimi: '/office-assets/kimi.svg',
 };
 export const OFFICE_BG = '/office-assets/office-bg-sunny.svg';
 // Original Anime-Agents office artwork (MIT, see office-assets/LICENSE-anime-agents.txt):
@@ -363,6 +368,7 @@ export const PERSONA_STYLE = {
   deepseek: { color: '#2b7fd4', role: '代码同事' },
   gemini: { color: '#8b6fe8', role: '多模态同事' },
   codex: { color: '#5a8a7a', role: '工程同事' },
+  kimi: { color: '#4a4470', role: '长文同事' },
   generic: { color: '#8d93a8', role: '同事' },
 };
 export function personaStyle(persona) { return PERSONA_STYLE[persona] ?? PERSONA_STYLE.generic; }
@@ -1142,9 +1148,9 @@ export function createOffice({ scene, summary, board, sheet, avatar, presenceFor
     if (!built) buildRoom();
     lastData = { principals, threads, messages, me, now };
     const members = principals.filter(person => person.active !== 0 && person.active !== false);
-    const order = { owner: 0, muse: 1, doubao: 2, deepseek: 3, gemini: 4, codex: 5, generic: 6 };
+    const order = { owner: 0, muse: 1, doubao: 2, deepseek: 3, gemini: 4, codex: 5, kimi: 6, generic: 7 };
     const ordered = [...members].sort((a, b) =>
-      (order[personaFor(a, me?.id)] ?? 6) - (order[personaFor(b, me?.id)] ?? 6));
+      (order[personaFor(a, me?.id)] ?? 7) - (order[personaFor(b, me?.id)] ?? 7));
     const latest = latestMessageBySender(threads, messages);
     const speaker = latestSpeaker(threads, messages, now);
     const pendingIds = new Set(pendingMentions(threads, messages, principals).map(entry => entry.person_id));

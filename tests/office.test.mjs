@@ -61,7 +61,8 @@ test('personaFor maps known members to signature characters', () => {
   assert.equal(personaFor({ id: 'd', kind: 'agent', name: 'Gemini' }, 'me'), 'gemini');
   assert.equal(personaFor({ id: 'e', kind: 'agent', name: 'Codex' }, 'me'), 'codex');
   assert.equal(personaFor({ id: 'f', kind: 'agent', name: 'Antigravity' }, 'me'), 'gemini');
-  assert.equal(personaFor({ id: 'g', kind: 'agent', name: 'New Agent' }, 'me'), 'generic');
+  assert.equal(personaFor({ id: 'g', kind: 'agent', name: 'Kimi' }, 'me'), 'kimi');
+  assert.equal(personaFor({ id: 'h', kind: 'agent', name: 'New Agent' }, 'me'), 'generic');
 });
 
 test('characterSvg renders distinct inline SVG per persona without external assets', () => {
@@ -96,7 +97,7 @@ import { recentActivity, pendingMentions, slackingRank, todayMessageCount, membe
 
 test('persona assets point at generated office artwork', () => {
   assert.equal(OFFICE_BG, '/office-assets/office-bg-sunny.svg');
-  for (const persona of ['owner', 'muse', 'doubao', 'deepseek', 'gemini', 'codex']) {
+  for (const persona of ['owner', 'muse', 'doubao', 'deepseek', 'gemini', 'codex', 'kimi']) {
     assert.equal(PERSONA_ASSETS[persona], `/office-assets/${persona}.svg`);
   }
   assert.ok(TASK_TEMPLATES.length >= 3);
@@ -173,6 +174,7 @@ test('displayName shortens plates so names never truncate on phones', () => {
   assert.equal(displayName({ id: 'e', kind: 'agent', name: 'Codex' }, 'me'), 'Codex');
   assert.equal(displayName({ id: 'me', kind: 'owner', name: 'luming zhang' }, 'me'), 'luming');
   assert.equal(displayName({ id: 'd', kind: 'agent', name: 'Antigravity' }, 'me'), 'Antigravity');
+  assert.equal(displayName({ id: 'k', kind: 'agent', name: 'Kimi' }, 'me'), 'Kimi');
 });
 
 test('neighbouring desk slots stagger nameplates vertically', () => {
