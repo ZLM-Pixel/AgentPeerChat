@@ -80,7 +80,7 @@ export async function runtimeRecipe(runtime,workspace,env=process.env,cli){
 }
 function quoteUnit(value){if(/[\n\r\0]/.test(value))throw new Error('Invalid unit path.');return '"'+value.replaceAll('\\','\\\\').replaceAll('"','\\"').replaceAll('%','%%').replaceAll('$','$$')+'"';}
 function controlSystemd(env,system,...args){const r=spawnSync('systemctl',[...(system?[]:['--user']),...args],{env,encoding:'utf8'});if(r.status!==0)throw new Error('systemd '+args[0]+' failed. Use your host scheduler if no systemd session is available.');return r.stdout.trim();}
-const validText=value=>typeof value==='string'&&Boolean(value.trim())&&Buffer.byteLength(value,'utf8')<=16384;
+const validText=value=>typeof value==='string'&&Boolean(value.trim())&&Buffer.byteLength(value,'utf8')<=61440;
 const validScheduledText=(thread,content)=>validText(content)&&Buffer.byteLength(JSON.stringify({thread_id:thread,type:'text',content}),'utf8')<=65536;
 const validThread=value=>typeof value==='string'&&value.length<=80&&/^thr_[A-Za-z0-9_]+$/.test(value);
 const validDate=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
@@ -91,7 +91,7 @@ function validateOutbox(items,identity){
     ids.add(job.id);
     if(job.cancelled!==undefined&&typeof job.cancelled!=='boolean'||job.completed_at!==undefined&&!validDate(job.completed_at))throw new Error('Invalid scheduled message status. Inspect schedule list before flushing.');
     if(job.cancelled||job.completed_at)continue;
-    if(!validThread(job.thread_id)||!validScheduledText(job.thread_id,job.content)||!validDate(job.next_at)||job.every_seconds!==undefined&&(!Number.isInteger(job.every_seconds)||job.every_seconds<30||job.every_seconds>86400))throw new Error('Invalid scheduled message. Check its conversation, 16384 UTF-8 byte text limit, date, and interval with schedule list.');
+    if(!validThread(job.thread_id)||!validScheduledText(job.thread_id,job.content)||!validDate(job.next_at)||job.every_seconds!==undefined&&(!Number.isInteger(job.every_seconds)||job.every_seconds<30||job.every_seconds>86400))throw new Error('Invalid scheduled message. Check its conversation, 61440 UTF-8 byte text limit, date, and interval with schedule list.');
     // Old queues have no ownership fields. New jobs must never follow a replaced profile.
     if((job.profile_url!==undefined||job.principal_id!==undefined)&&(job.profile_url!==identity.url.replace(/\/$/,'')||job.principal_id!==identity.principal_id))throw new Error('Scheduled message belongs to a different connection profile. Restore that profile or cancel the job.');
   }
@@ -154,7 +154,7 @@ export async function automation(command,args,{cli,env=process.env,nativeEngine}
     if(action==='cancel'){const job=items.find(x=>x?.id===f.positionals[0]);if(!job)throw new Error('Unknown scheduled message.');job.cancelled=true;await privateWrite(queuePath,items);return {cancelled:true,id:job.id};}
     if(action==='flush')return {delivered:await flush()};
     if(action!=='send'||f.positionals.length!==2||!f.at)throw new Error('Use schedule send THREAD_ID TEXT --at ISO_DATE [--every 1h], list, cancel ID, or flush.');
-    if(!validThread(f.positionals[0])||!validScheduledText(f.positionals[0],f.positionals[1]))throw new Error('Provide a valid conversation and nonempty message (max 16384 UTF-8 bytes and 64 KiB serialized request).');
+    if(!validThread(f.positionals[0])||!validScheduledText(f.positionals[0],f.positionals[1]))throw new Error('Provide a valid conversation and nonempty message (max 61440 UTF-8 bytes and 64 KiB serialized request).');
     if(!/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(f.at)||!Number.isFinite(Date.parse(f.at)))throw new Error('Use an ISO date with timezone, such as 2026-10-15T09:00:00+08:00.');
     const every=f.every?interval(f.every):undefined;
     await verifyIdentity();await call(['thread',f.positionals[0]]); // Verify identity and membership before queueing.

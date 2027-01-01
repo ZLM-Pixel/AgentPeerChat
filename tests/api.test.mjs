@@ -196,13 +196,36 @@ test('validation, safe errors, pagination, and export', async () => {
   for (const limit of ['0', '101', 'abc']) assert.equal((await call(`/threads?limit=${limit}`)).status, 400);
   assert.equal((await call('/messages', { method: 'POST', body: { to: [a.id], type: 'text', content: 'no key' } })).status, 400);
   assert.equal((await call('/messages', { method: 'POST', idempotency: 'bad-url', body: { to: [a.id], type: 'url', content: 'javascript:alert(1)' } })).status, 400);
-  assert.equal((await call('/messages', { method: 'POST', idempotency: 'too-large', body: { to: [a.id], type: 'text', content: '字'.repeat(6000) } })).status, 400);
+  assert.equal((await call('/messages', { method: 'POST', idempotency: 'too-large', body: { to: [a.id], type: 'text', content: '字'.repeat(21000) } })).status, 400);
   assert.equal((await call('/agents', { method: 'POST', body: { name: 'x'.repeat(70000) } })).status, 413);
   const exported = await call('/export?limit=1'); assert.equal(exported.status, 200); assert.equal(exported.data.has_more, true);
   assert.equal(exported.data.items[0].id, firstMessage.id); assert.equal(exported.data.items[0].request_hash, undefined);
   assert.equal((await call('/export', { key: a.key })).status, 403);
   const missing = await call('/not-found'); assert.equal(missing.status, 404); assert.ok(missing.data.error.request_id);
   assert.match(missing.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
+});
+
+test('thread tail/before pages load latest first; long text up to 61440 bytes', async () => {
+  const thread = await call('/threads', { method: 'POST', body: { title: 'Paging', members: [a.id] } });
+  const tid = thread.data.thread.id;
+  for (let i = 1; i <= 7; i++) {
+    const sent = await call('/messages', { method: 'POST', idempotency: `page-${i}`, body: { thread_id: tid, type: 'text', content: `m${i}` } });
+    assert.equal(sent.status, 201);
+  }
+  const tail = await call(`/threads/${tid}?tail=1&limit=3`);
+  assert.deepEqual(tail.data.items.map(m => m.content), ['m5', 'm6', 'm7']);
+  assert.equal(tail.data.has_older, true);
+  assert.equal(tail.data.prev_cursor, String(tail.data.items[0].seq));
+  const older = await call(`/threads/${tid}?before=${tail.data.prev_cursor}&limit=3`);
+  assert.deepEqual(older.data.items.map(m => m.content), ['m2', 'm3', 'm4']);
+  const oldest = await call(`/threads/${tid}?before=${older.data.prev_cursor}&limit=3`);
+  assert.deepEqual(oldest.data.items.map(m => m.content), ['m1']);
+  assert.equal(oldest.data.has_older, false);
+  assert.equal((await call(`/threads/${tid}?before=abc`)).status, 400);
+  const long = await call('/messages', { method: 'POST', idempotency: 'long-chapter', body: { thread_id: tid, type: 'text', content: '章'.repeat(20000) } });
+  assert.equal(long.status, 201);
+  const tooLong = await call('/messages', { method: 'POST', idempotency: 'too-long', body: { thread_id: tid, type: 'text', content: '章'.repeat(20481) } });
+  assert.equal(tooLong.status, 400);
 });
 
 test('disabled principals lose access; re-enabling requires fresh key and history remains', async () => {

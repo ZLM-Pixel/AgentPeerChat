@@ -70,7 +70,7 @@ export class DshMailbox {
     await this.update({last_message_id:message.id,working:true,last_error:null});
     const context=await this.call('/threads/'+message.thread_id+'?after=0&limit=10');
     const text=await this.runTask({message,thread:context.thread,signal:this.signal});
-    if(typeof text!=='string'||!text.trim()||Buffer.byteLength(text)>16384)throw Error('DSH must produce a nonempty reply within the mailbox text limit.');
+    if(typeof text!=='string'||!text.trim()||Buffer.byteLength(text)>61440)throw Error('DSH must produce a nonempty reply within the mailbox text limit.');
     result={principal_id:this.identity.principal_id,url:this.identity.url,message_id:message.id,thread_id:message.thread_id,content:text.trim()===NO_REPLY?null:text};
     // Save the exact result before send. A crash or uncertain reply retries this payload, not the task.
     await savePrivate(path,result);

@@ -84,6 +84,27 @@ export class D1MessageStore implements MessageStore {
     return page(results, cursor, limit);
   }
 
+  // Latest page (before=null) or the page immediately older than `before`.
+  // Reads at most limit+1 rows via the (thread_id, seq) index, so opening a
+  // long thread no longer scans its whole history. Items return ascending;
+  // has_older/prev_cursor drive scroll-up loading in the web client.
+  async listThreadBefore(thread: string, before: number | null, limit: number) {
+    const { results } = before === null
+      ? await this.db.prepare('SELECT * FROM messages WHERE thread_id = ? ORDER BY seq DESC LIMIT ?')
+          .bind(thread, limit + 1).all<Row>()
+      : await this.db.prepare('SELECT * FROM messages WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?')
+          .bind(thread, before, limit + 1).all<Row>();
+    const picked = page(results, before ?? 0, limit);
+    const items = picked.items.reverse();
+    return {
+      items,
+      next_cursor: String(items.at(-1)?.seq ?? before ?? 0),
+      has_more: false,
+      prev_cursor: items.length ? String(items[0].seq) : null,
+      has_older: picked.has_more
+    };
+  }
+
   async ack(id: string, principal: string) {
     const row = await this.db.prepare(`UPDATE deliveries SET acked_at = COALESCE(acked_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       WHERE recipient_id = ? AND message_seq = (SELECT seq FROM messages WHERE id = ?) RETURNING acked_at`)

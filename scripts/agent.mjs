@@ -141,7 +141,7 @@ async function fileContent(type) {
   const source = args[1] === '-' ? process.stdin : createReadStream(args[1]);
   const chunks = []; let size = 0;
   // The wire envelope is bounded to 64 KiB; whitespace in JSON input is bounded too.
-  const maximum = type === 'text' ? 16384 : 65536;
+  const maximum = type === 'text' ? 61440 : 65536;
   for await (const chunk of source) {
     size += chunk.length;
     if (size > maximum) throw new Error(`Input exceeds ${maximum} UTF-8 bytes.`);
@@ -151,7 +151,7 @@ async function fileContent(type) {
   try { text = new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks)); }
   catch { throw new Error('Input must be valid UTF-8 text.'); }
   if (type === 'text') {
-    if (!text.trim()) throw new Error('Text must contain 1–16384 UTF-8 bytes.');
+    if (!text.trim()) throw new Error('Text must contain 1–61440 UTF-8 bytes.');
     return text;
   }
   let value;

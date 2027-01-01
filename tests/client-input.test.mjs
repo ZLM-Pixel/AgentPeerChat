@@ -41,12 +41,12 @@ test('file and stdin messages preserve text and JSON values without shell parsin
     assert.deepEqual(JSON.parse(result.stdout).message.content, {standalone:true});
   }
   const before = requests.length;
-  for (const [command, input] of [['json-file', '{invalid'], ['json-file', '"' + 'a'.repeat(32767) + '"'], ['json-file', ' '.repeat(65537)], ['send-file', ' '], ['send-file', '汉'.repeat(5462)], ['send-file', Buffer.from([0xff])], ['send-file', '\0'.repeat(16384)]]) {
+  for (const [command, input] of [['json-file', '{invalid'], ['json-file', '"' + 'a'.repeat(32767) + '"'], ['json-file', ' '.repeat(65537)], ['send-file', ' '], ['send-file', '汉'.repeat(20481)], ['send-file', Buffer.from([0xff])], ['send-file', '\0'.repeat(16384)]]) {
     const result = await run(command, '-', input); assert.equal(result.code, 1, result.stdout); assert.ok(result.stderr);
   }
   assert.equal((await run('json-file', path, '', ['-'])).code, 1);
   assert.equal((await run('send-file', join(root, 'missing'))).code, 1);
   assert.equal(requests.length, before, 'invalid input must fail before any network request');
-  assert.equal((await run('send-file', '-', 'a'.repeat(16384))).code, 0);
+  assert.equal((await run('send-file', '-', 'a'.repeat(61440))).code, 0);
   assert.equal((await run('json-file', '-', JSON.stringify('a'.repeat(32766)))).code, 0);
 });

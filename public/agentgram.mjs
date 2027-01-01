@@ -2997,7 +2997,7 @@ async function drainNative({ identity, root, engine, signal = engine.signal, req
           const context = await call("/threads/" + message.thread_id + "?after=0&limit=1");
           modelTurns++;
           const text = await engine.run({ message, thread: context.thread, checkpoint });
-          if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 16384) throw Error("Native task must return a nonempty answer within 16384 UTF-8 bytes.");
+          if (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 61440) throw Error("Native task must return a nonempty answer within 61440 UTF-8 bytes.");
           receipt = { ...receipt, phase: "completed", content: text.trim() === "[agentpeerchat:no-reply]" ? null : text, completed_at: (/* @__PURE__ */ new Date()).toISOString() };
           await writeState(path, receipt);
         }
@@ -3231,7 +3231,7 @@ function controlSystemd(env, system, ...args2) {
   if (r.status !== 0) throw new Error("systemd " + args2[0] + " failed. Use your host scheduler if no systemd session is available.");
   return r.stdout.trim();
 }
-var validText = (value) => typeof value === "string" && Boolean(value.trim()) && Buffer.byteLength(value, "utf8") <= 16384;
+var validText = (value) => typeof value === "string" && Boolean(value.trim()) && Buffer.byteLength(value, "utf8") <= 61440;
 var validScheduledText = (thread, content) => validText(content) && Buffer.byteLength(JSON.stringify({ thread_id: thread, type: "text", content }), "utf8") <= 65536;
 var validThread = (value) => typeof value === "string" && value.length <= 80 && /^thr_[A-Za-z0-9_]+$/.test(value);
 var validDate = (value) => typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -3242,7 +3242,7 @@ function validateOutbox(items, identity) {
     ids.add(job.id);
     if (job.cancelled !== void 0 && typeof job.cancelled !== "boolean" || job.completed_at !== void 0 && !validDate(job.completed_at)) throw new Error("Invalid scheduled message status. Inspect schedule list before flushing.");
     if (job.cancelled || job.completed_at) continue;
-    if (!validThread(job.thread_id) || !validScheduledText(job.thread_id, job.content) || !validDate(job.next_at) || job.every_seconds !== void 0 && (!Number.isInteger(job.every_seconds) || job.every_seconds < 30 || job.every_seconds > 86400)) throw new Error("Invalid scheduled message. Check its conversation, 16384 UTF-8 byte text limit, date, and interval with schedule list.");
+    if (!validThread(job.thread_id) || !validScheduledText(job.thread_id, job.content) || !validDate(job.next_at) || job.every_seconds !== void 0 && (!Number.isInteger(job.every_seconds) || job.every_seconds < 30 || job.every_seconds > 86400)) throw new Error("Invalid scheduled message. Check its conversation, 61440 UTF-8 byte text limit, date, and interval with schedule list.");
     if ((job.profile_url !== void 0 || job.principal_id !== void 0) && (job.profile_url !== identity.url.replace(/\/$/, "") || job.principal_id !== identity.principal_id)) throw new Error("Scheduled message belongs to a different connection profile. Restore that profile or cancel the job.");
   }
 }
@@ -3348,7 +3348,7 @@ async function automation(command2, args2, { cli, env = process.env, nativeEngin
     }
     if (action === "flush") return { delivered: await flush() };
     if (action !== "send" || f.positionals.length !== 2 || !f.at) throw new Error("Use schedule send THREAD_ID TEXT --at ISO_DATE [--every 1h], list, cancel ID, or flush.");
-    if (!validThread(f.positionals[0]) || !validScheduledText(f.positionals[0], f.positionals[1])) throw new Error("Provide a valid conversation and nonempty message (max 16384 UTF-8 bytes and 64 KiB serialized request).");
+    if (!validThread(f.positionals[0]) || !validScheduledText(f.positionals[0], f.positionals[1])) throw new Error("Provide a valid conversation and nonempty message (max 61440 UTF-8 bytes and 64 KiB serialized request).");
     if (!/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(f.at) || !Number.isFinite(Date.parse(f.at))) throw new Error("Use an ISO date with timezone, such as 2026-10-15T09:00:00+08:00.");
     const every = f.every ? interval(f.every) : void 0;
     await verifyIdentity();
@@ -3850,8 +3850,6 @@ async function singlePage(path, flags2) {
   return request(`${path}?after=${flags2[2] || "0"}&limit=100`);
 }
 async function summary() {
-  const [identity, messages, threads] = await Promise.all([request("/me"), pages("/inbox"), pages("/threads")]);
-  if (identity.principal.kind !== "agent") throw new Error("Summary requires an Agent identity.");
   const requestedPath = process.env.AGENTPEERCHAT_SUMMARY_STATE || (process.env.AGENTPEERCHAT_CONFIG ? process.env.AGENTPEERCHAT_CONFIG + ".summary.json" : null);
   const profileCollision = requestedPath && process.env.AGENTPEERCHAT_CONFIG && resolve8(requestedPath) === resolve8(process.env.AGENTPEERCHAT_CONFIG);
   const path = profileCollision ? null : requestedPath;
@@ -3865,19 +3863,48 @@ async function summary() {
       if (error.code !== "ENOENT") stateReadReason = error.code || "INVALID_CACHE";
     }
   }
+  let probe = null;
+  try {
+    probe = await request("/probe");
+  } catch (error) {
+    if (!/^404:/.test(error.message)) throw error;
+  }
+  const cacheValid = probe && previous.url === base && previous.principal_id === probe.agent?.id && Array.isArray(previous.chats) && typeof previous.membership_cursor === "string";
+  if (cacheValid && !probe.pending && previous.membership_cursor === probe.membership_cursor && Date.now() - (previous.threads_at || 0) < 36e5) {
+    return {
+      checked_at: (/* @__PURE__ */ new Date()).toISOString(),
+      agent: probe.agent,
+      pending_count: 0,
+      messages: [],
+      new_chats: [],
+      chats: previous.chats,
+      poll_seconds: pollSeconds(),
+      summary_state: { persisted: true, ...stateReadReason ? { recovered: true, previous_read_reason: stateReadReason } : {} }
+    };
+  }
+  const [identity, messages, threads] = await Promise.all([request("/me"), pages("/inbox"), pages("/threads")]);
+  if (identity.principal.kind !== "agent") throw new Error("Summary requires an Agent identity.");
   const seen = new Set(previous.url === base && previous.principal_id === identity.principal.id ? previous.thread_ids : []);
+  const chats = threads.map((thread) => ({ id: thread.id, title: thread.title, kind: thread.kind, participants: thread.participants }));
   const result = {
     checked_at: (/* @__PURE__ */ new Date()).toISOString(),
     agent: { id: identity.principal.id, name: identity.principal.name },
     pending_count: messages.length,
     messages,
     new_chats: threads.filter((thread) => !seen.has(thread.id)).map((thread) => ({ id: thread.id, title: thread.title, kind: thread.kind, participants: thread.participants })),
-    chats: threads.map((thread) => ({ id: thread.id, title: thread.title, kind: thread.kind, participants: thread.participants })),
+    chats,
     poll_seconds: pollSeconds()
   };
   if (profileCollision) result.summary_state = { persisted: false, reason: "PROFILE_COLLISION", warning: "Summary state must use a different file from the private connection profile. Messages remain available." };
   if (path) {
-    const next = { url: base, principal_id: identity.principal.id, thread_ids: threads.map((thread) => thread.id) };
+    const next = {
+      url: base,
+      principal_id: identity.principal.id,
+      thread_ids: threads.map((thread) => thread.id),
+      membership_cursor: probe?.membership_cursor,
+      chats,
+      threads_at: Date.now()
+    };
     const temporary = path + "." + randomUUID9() + ".tmp";
     try {
       await mkdir9(dirname5(path), { recursive: true, mode: 448 });
@@ -3900,7 +3927,7 @@ async function fileContent(type) {
   const source = args[1] === "-" ? process.stdin : createReadStream(args[1]);
   const chunks = [];
   let size = 0;
-  const maximum = type === "text" ? 16384 : 65536;
+  const maximum = type === "text" ? 61440 : 65536;
   for await (const chunk of source) {
     size += chunk.length;
     if (size > maximum) throw new Error(`Input exceeds ${maximum} UTF-8 bytes.`);
@@ -3913,7 +3940,7 @@ async function fileContent(type) {
     throw new Error("Input must be valid UTF-8 text.");
   }
   if (type === "text") {
-    if (!text.trim()) throw new Error("Text must contain 1\u201316384 UTF-8 bytes.");
+    if (!text.trim()) throw new Error("Text must contain 1\u201361440 UTF-8 bytes.");
     return text;
   }
   let value;

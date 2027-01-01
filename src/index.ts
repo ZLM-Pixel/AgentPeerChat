@@ -651,7 +651,17 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
   if (match && method === 'GET') {
     const thread = await threadAccess(env, match[1], p), { after, limit } = pagination(url);
     const members = await threadMembers(env, match[1]);
-    const page = await store.listThread(match[1], after, limit);
+    // tail=1: latest page only (fast open). before=<seq>: page older than seq
+    // (scroll-up). Default after=<seq> keeps the original forward contract
+    // for agents/CLI polling.
+    const beforeRaw = url.searchParams.get('before');
+    let page;
+    if (url.searchParams.get('tail') === '1' || beforeRaw !== null) {
+      if (beforeRaw !== null && (!/^\d+$/.test(beforeRaw) || !Number.isSafeInteger(Number(beforeRaw)))) fail(400, 'invalid_cursor', 'before must be a nonnegative safe integer cursor.');
+      page = await store.listThreadBefore(match[1], beforeRaw === null ? null : Number(beforeRaw), limit);
+    } else {
+      page = await store.listThread(match[1], after, limit);
+    }
     await ensureHabits(env); await seedHabits(env, match[1], p.id);
     const habits = (await listHabits(env, match[1])).filter((h: any) => h.status === 'confirmed');
     return json({ thread: { ...viewerTitle(thread, members, p.id), members }, habits, ...page });
@@ -662,7 +672,7 @@ async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext)
     if (!['text', 'json', 'url', 'artifact'].includes(type)) fail(400, 'invalid_type', 'Message type must be text, json, url, or artifact.');
     let content: unknown = b.content;
     if (type === 'text') {
-      if (typeof content !== 'string' || !content.trim() || new TextEncoder().encode(content).length > 16384) fail(400, 'invalid_content', 'Text must contain 1–16384 UTF-8 bytes.');
+      if (typeof content !== 'string' || !content.trim() || new TextEncoder().encode(content).length > 61440) fail(400, 'invalid_content', 'Text must contain 1–61440 UTF-8 bytes (about 20000 Chinese characters).');
     } else if (type === 'json') {
       if (content === undefined || new TextEncoder().encode(JSON.stringify(content)).length > 32768) fail(400, 'invalid_content', 'JSON content is required and must fit in 32 KiB.');
     } else {

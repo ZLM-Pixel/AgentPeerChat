@@ -26,7 +26,7 @@ export async function drainNative({identity,root,engine,signal=engine.signal,req
      const checkpoint={...receipt,save:async patch=>{Object.assign(receipt,patch);await writeState(path,receipt);}};
      const context=await call('/threads/'+message.thread_id+'?after=0&limit=1');
      modelTurns++;const text=await engine.run({message,thread:context.thread,checkpoint});
-     if(typeof text!=='string'||!text.trim()||Buffer.byteLength(text)>16384)throw Error('Native task must return a nonempty answer within 16384 UTF-8 bytes.');
+     if(typeof text!=='string'||!text.trim()||Buffer.byteLength(text)>61440)throw Error('Native task must return a nonempty answer within 61440 UTF-8 bytes.');
      receipt={...receipt,phase:'completed',content:text.trim()==='[agentpeerchat:no-reply]'?null:text,completed_at:new Date().toISOString()};await writeState(path,receipt);
     }
     if(signal?.aborted||lost)throw Error('Receiver lost its lease; saved result is retained.');

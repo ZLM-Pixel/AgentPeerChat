@@ -24,9 +24,9 @@ export function createComposer({input,form,popup,mentionButton,replyBar,replyNam
   }
   function update() {
     resize(); const bytes = new TextEncoder().encode(input.value).length;
-    send.disabled = globalThis.navigator?.onLine===false || busy || !enabled || !input.value.trim() || bytes > 16384;
+    send.disabled = globalThis.navigator?.onLine===false || busy || !enabled || !input.value.trim() || bytes > 61440;
     input.disabled = !enabled; mentionButton.disabled = !enabled || !members().length;
-    counter.hidden = bytes < 14000; counter.textContent = `${bytes.toLocaleString()} / 16,384`; counter.classList.toggle('over-limit',bytes > 16384);
+    counter.hidden = bytes < 50000; counter.textContent = bytes > 61440 ? `${bytes.toLocaleString()} / 61,440 · ${t('Too long — trim or split it')}` : `${bytes.toLocaleString()} / 61,440`; counter.classList.toggle('over-limit',bytes > 61440);
     const targets = payload().mentions || [];
     feedback.textContent = targets.length ? t('Notifying {0}',targets.map(id => id===ALL_MENTION?t('所有人'):members().find(p => p.id === id)?.name).filter(Boolean).join(', ')) : t(matchMedia('(pointer:coarse)').matches?'Tap send to send · Enter for a new line':'Enter to send · Shift + Enter for a new line');
     replyBar.hidden = !replying; if(replying){replyName.textContent=t('Replying to {0}',getMembers().find(p=>p.id===replying.sender_id)?.name || t('a message'));replyText.textContent=typeof replying.content==='string'?replying.content:JSON.stringify(replying.content);}

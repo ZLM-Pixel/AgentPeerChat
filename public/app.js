@@ -14,7 +14,7 @@ import { createOffice, chooseThreadFor } from './office.js';
 initLanguage();
 const $ = selector => document.querySelector(selector);
 const appBase = document.querySelector('meta[name="agentpeerchat-base"]')?.content ?? document.querySelector('meta[name="agentgram-base"]')?.content ?? '';
-const state = { me: null, principals: [], threads: [], selected: null, messages: [], members: [], cursor: '0', view: 'office', authMode: 'login', modalAction: null, secretOpen: false, inspector: false, chatFilter: 'all', currentThread: null, inviteCode: null, pendingThread: null, pendingWakeAgent: null, wakeNavigation: 0, receiptCounts: new Map(), receivingCheckedAt: 0, presence: new Map(), presenceAt: 0, presenceAttempt: 0, principalsAt: 0, pairingsAt: 0, threadsSignature: '' };
+const state = { me: null, principals: [], threads: [], selected: null, messages: [], members: [], cursor: '0', hasOlder: false, loadingOlder: false, view: 'office', authMode: 'login', modalAction: null, secretOpen: false, inspector: false, chatFilter: 'all', currentThread: null, inviteCode: null, pendingThread: null, pendingWakeAgent: null, wakeNavigation: 0, receiptCounts: new Map(), receivingCheckedAt: 0, presence: new Map(), presenceAt: 0, presenceAttempt: 0, principalsAt: 0, pairingsAt: 0, threadsSignature: '' };
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
 const avatarColors = ['#a45767', '#547767', '#526c9c', '#7861a0', '#916c43', '#477e85'];
 function colorAvatar(node, name) { node.style.background = avatarColors[Array.from(name).reduce((n, c) => n + c.codePointAt(0), 0) % avatarColors.length]; }
@@ -28,7 +28,7 @@ const time = value => new Date(value).toLocaleTimeString(getLocale(), { hour: '2
 const date = value => new Date(value).toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
 const composer=createComposer({input:$('#message-text'),form:$('#compose-form'),popup:$('#mention-menu'),mentionButton:$('#mention-button'),replyBar:$('#reply-bar'),replyName:$('#reply-name'),replyText:$('#reply-text'),cancelReply:$('#cancel-reply'),feedback:$('#compose-feedback'),counter:$('#compose-counter'),getMembers:()=>state.members,getMe:()=>state.me,onSubmit:sendMessage});
 $('#jump-latest').addEventListener('click',()=>{const list=$('#message-list');list.scrollTop=list.scrollHeight;$('#jump-latest').hidden=true;});
-$('#message-list').addEventListener('scroll',()=>{const list=$('#message-list');if(list.scrollHeight-list.scrollTop-list.clientHeight<100)$('#jump-latest').hidden=true;});
+$('#message-list').addEventListener('scroll',()=>{const list=$('#message-list');if(list.scrollHeight-list.scrollTop-list.clientHeight<100)$('#jump-latest').hidden=true;if(list.scrollTop<240)loadOlderMessages();});
 $('#show-archived').addEventListener('change',renderThreads);
 
 function toast(message) { $('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { $('#toast').hidden = true; }, 4500); }
@@ -391,39 +391,103 @@ function renderThreads() {
     button.addEventListener('click', () => selectThread(thread.id)); $('#thread-list').append(button);
   }
 }
+
+// Local cache of the latest page per thread: reopening paints instantly,
+// then the tail fetch reconciles. Capped so long chapters cannot bloat storage.
+const msgCacheKey = threadId => 'agentpeerchat.msgcache.' + state.me.id + '.' + threadId;
+function saveMsgCache() {
+  if (!state.selected || !state.currentThread) return;
+  try {
+    const payload = JSON.stringify({ thread: state.currentThread, members: state.members, messages: state.messages.slice(-50), cursor: state.cursor, hasOlder: state.hasOlder, at: Date.now() });
+    if (payload.length < 450000) localStorage.setItem(msgCacheKey(state.selected), payload);
+  } catch {}
+}
+function readMsgCache(threadId) {
+  try { const raw = localStorage.getItem(msgCacheKey(threadId)); const data = raw && JSON.parse(raw); return data?.thread?.id === threadId && Array.isArray(data.messages) ? data : null; } catch { return null; }
+}
+function applyThreadHeader(thread) {
+  $('#chat-title').textContent = chatName(thread, state.me.id);
+  $('#chat-members').textContent = conversationSubtitle(thread);
+  const avatar = conversationAvatar(thread);
+  $('#chat-avatar').replaceChildren(...avatar.childNodes); $('#chat-avatar').className = avatar.className;
+  state.members = thread.members; state.currentThread = thread;
+  const observing = thread.kind === 'direct' && !state.members.some(p => p.id === state.me.id);
+  $('#observe-actions').hidden = !observing; $('#compose-form').hidden = observing;
+  $('#message-text').disabled = observing; $('#send-button').disabled = observing;
+  $('#observe-actions span').textContent = t('Viewing an agent direct chat · Original conversation preserved');
+  $('#join-discussion').hidden = false;
+  composer.context(thread, !observing);
+  $('#add-members').hidden = thread.kind === 'direct';
+  renderMembers(); renderChatPresence();
+  return observing;
+}
 async function selectThread(threadId) {
   $('#conversations').classList.add('chat-open');
   composer.select(threadId); $('#jump-latest').hidden=true;
   try{localStorage.setItem('agentpeerchat.last-thread.'+state.me.id,threadId);}catch{}
   history.replaceState(null,'',location.pathname+location.search+'#thread='+encodeURIComponent(threadId));
-  state.selected = threadId; state.currentThread = null; state.messages = []; state.cursor = '0'; state.receiptCounts.clear(); state.receivingCheckedAt = 0; $('#chat-receiving').textContent = '';
+  state.selected = threadId; state.currentThread = null; state.messages = []; state.cursor = '0'; state.hasOlder = false; state.loadingOlder = false; state.receiptCounts.clear(); state.receivingCheckedAt = 0; $('#chat-receiving').textContent = '';
   $('#observe-actions').hidden = true; $('#message-text').disabled = true; $('#send-button').disabled = true;
   $('#compose-error').textContent = '';
-  $('#chat-empty').hidden = true; $('#chat-active').hidden = false; $('#chat-title').textContent = t('Loading conversation…'); $('#chat-members').textContent = ''; renderThreads(); $('#message-list').replaceChildren(el('p', 'empty-list', t('Loading messages…'))); $('#message-list').setAttribute('aria-busy', 'true');
-  try { await loadMessages(true); } catch (error) { if (state.selected === threadId) { $('#message-list').replaceChildren(el('p', 'empty-list error', t('Could not load this conversation. Select it again to retry.'))); toast(error.message); } } finally { if (state.selected === threadId) $('#message-list').setAttribute('aria-busy', 'false'); }
+  $('#chat-empty').hidden = true; $('#chat-active').hidden = false; renderThreads();
+  const cached = readMsgCache(threadId);
+  if (cached) {
+    // Instant paint from cache; loadMessages(true) reconciles with the tail.
+    state.messages = cached.messages; state.cursor = cached.cursor || String(cached.messages.at(-1)?.seq ?? '0'); state.hasOlder = Boolean(cached.hasOlder);
+    applyThreadHeader(cached.thread); renderMessages(true);
+  } else {
+    $('#chat-title').textContent = t('Loading conversation…'); $('#chat-members').textContent = '';
+    $('#message-list').replaceChildren(el('p', 'empty-list', t('Loading messages…')));
+  }
+  $('#message-list').setAttribute('aria-busy', 'true');
+  try { await loadMessages(true); } catch (error) { if (state.selected === threadId && !cached) { $('#message-list').replaceChildren(el('p', 'empty-list error', t('Could not load this conversation. Select it again to retry.'))); toast(error.message); } } finally { if (state.selected === threadId) $('#message-list').setAttribute('aria-busy', 'false'); }
 }
 async function loadMessages(forceScroll = false) {
-  const threadId = state.selected, cursor = state.cursor, me = state.me;
-  const result = await allPages(`/threads/${threadId}`, cursor);
-  if (state.me !== me || state.selected !== threadId || state.cursor !== cursor) return;
-  $('#chat-title').textContent = chatName(result.last.thread,state.me.id);
-  $('#chat-members').textContent = conversationSubtitle(result.last.thread);
-  $('#chat-avatar').replaceChildren(...conversationAvatar(result.last.thread).childNodes); $('#chat-avatar').className = conversationAvatar(result.last.thread).className;
-  state.members = result.last.thread.members; state.currentThread = result.last.thread;
-  const observing = result.last.thread.kind === 'direct' && !state.members.some(p => p.id === state.me.id);
-  $('#observe-actions').hidden = !observing; $('#compose-form').hidden = observing;
-  $('#message-text').disabled = observing; $('#send-button').disabled = observing;
-  $('#observe-actions span').textContent = t('Viewing an agent direct chat · Original conversation preserved');
-  $('#join-discussion').hidden = false;
-  composer.context(result.last.thread,!observing);
-  $('#add-members').hidden = result.last.thread.kind === 'direct';
-  notifications.read(result.last.thread,{force:forceScroll});renderThreads();
-  renderMembers();renderChatPresence();
-  if (result.items.length || forceScroll) {
-    state.messages.push(...result.items); state.cursor = result.next_cursor;
-    renderMessages(forceScroll);
+  const threadId = state.selected, me = state.me;
+  if (!threadId) return;
+  if (forceScroll) {
+    // Opening a thread: fetch only the latest 50, never the whole history.
+    const result = await api(`/threads/${threadId}?tail=1&limit=50`);
+    if (state.me !== me || state.selected !== threadId) return;
+    applyThreadHeader(result.thread);
+    notifications.read(result.thread, {force:true}); renderThreads();
+    const cachedCursor = Number(state.cursor) || 0;
+    const overlap = state.messages.length && result.items.length && result.items[0].seq <= cachedCursor;
+    if (overlap) {
+      const fresh = result.items.filter(m => m.seq > cachedCursor);
+      if (fresh.length) { state.messages.push(...fresh); appendMessages(fresh, true); }
+      else { const list=$('#message-list'); list.scrollTop=list.scrollHeight; }
+    } else {
+      state.messages = result.items; state.hasOlder = Boolean(result.has_older);
+      renderMessages(true);
+    }
+    state.cursor = result.next_cursor;
+    saveMsgCache();
+  } else {
+    // Polling: forward cursor only, append incrementally.
+    const cursor = state.cursor;
+    const result = await allPages(`/threads/${threadId}`, cursor);
+    if (state.me !== me || state.selected !== threadId || state.cursor !== cursor) return;
+    applyThreadHeader(result.last.thread);
+    notifications.read(result.last.thread, {force:false}); renderThreads();
+    const known = new Set(state.messages.map(m => m.id));
+    const fresh = result.items.filter(m => !known.has(m.id));
+    if (fresh.length) { state.messages.push(...fresh); state.cursor = result.next_cursor; appendMessages(fresh, false); saveMsgCache(); }
   }
   await loadActivity(threadId);
+}
+async function loadOlderMessages() {
+  if (!state.selected || !state.hasOlder || state.loadingOlder || !state.messages.length) return;
+  const threadId = state.selected, me = state.me, before = state.messages[0].seq;
+  state.loadingOlder = true;
+  try {
+    const result = await api(`/threads/${threadId}?before=${before}&limit=50`);
+    if (state.me !== me || state.selected !== threadId) return;
+    state.hasOlder = Boolean(result.has_older);
+    const known = new Set(state.messages.map(m => m.id));
+    const older = result.items.filter(m => !known.has(m.id));
+    if (older.length) { state.messages.unshift(...older); prependMessages(older); }
+  } catch {} finally { state.loadingOlder = false; }
 }
 $('#join-discussion').addEventListener('click', async () => {
   const source = state.currentThread;
@@ -500,16 +564,11 @@ async function messageReceipts(message) {
     if(result.receipts.some(r=>r.recipient_id===state.me.id&&!r.acked_at)){$('#modal-submit').textContent=t('Mark as processed');state.modalAction=async()=>{await api(`/messages/${message.id}/ack`,{method:'POST'});$('#modal').close();await loadMessages();};}
   } catch(error){toast(error.message);}
 }
-function renderMessages(forceScroll=false) {
-  if(!state.currentThread)return;
-  const list=$('#message-list'),scroll=list.scrollTop,atBottom=list.scrollHeight-scroll-list.clientHeight<100;
-  const previousCount=list.querySelectorAll('.message').length;list.replaceChildren();
-  if(!state.messages.length){const empty=el('div','conversation-start');empty.append(conversationAvatar(state.currentThread),el('h2','',chatName(state.currentThread,state.me.id)),el('p','',t('A fresh conversation. Send the first message.')));list.append(empty);}
-  let previousDay,previous;
-  const byId=new Map(state.messages.map(message=>[message.id,message]));
-  for(const message of state.messages){
-    const day=new Date(message.created_at).toLocaleDateString(getLocale()),continued=day===previousDay&&previous?.sender_id===message.sender_id&&!message.reply_to&&new Date(message.created_at)-new Date(previous.created_at)<300000;
-    if(day!==previousDay){const separator=el('div','date-separator');separator.append(el('span','',date(message.created_at)));list.append(separator);previousDay=day;}
+function buildMessageNode(message, previous, byId) {
+  const list=$('#message-list');
+  const day=new Date(message.created_at).toLocaleDateString(getLocale());
+  const previousDay=previous?new Date(previous.created_at).toLocaleDateString(getLocale()):undefined;
+  const continued=day===previousDay&&previous?.sender_id===message.sender_id&&!message.reply_to&&new Date(message.created_at)-new Date(previous.created_at)<300000;
     const person=state.principals.find(p=>p.id===message.sender_id),name=person?.name||message.sender_id;
     const article=el('article','message'+(continued?' message-continued':'')+(message.sender_id===state.me?.id?' message-own':'')+(message.mentions?.includes(state.me?.id)?' message-addressed':'')+(typeof message.content==='string'&&/(?:^|\s)@所有人(?=$|[\s.,!?，。！？:：;；])/u.test(message.content)?' message-mention-all-wrap':''));article.dataset.messageId=message.id;article.tabIndex=0;
     const avatar=personAvatar(person||{id:message.sender_id,name});avatar.setAttribute('aria-hidden','true');article.append(avatar);
@@ -523,9 +582,51 @@ function renderMessages(forceScroll=false) {
     else {const link=el('a','artifact-link',message.type==='artifact'?(message.content.name||message.content.url):message.content);link.href=message.type==='artifact'?message.content.url:message.content;link.target='_blank';link.rel='noopener noreferrer';bubble.append(link);if(message.type==='artifact'){bubble.classList.add('artifact-message');bubble.prepend(el('span','artifact-icon','↗'));}}
     body.append(bubble);
     const footer=el('div','message-id'),receipt=el('button','receipt-button',receiptLabel(message.id));receipt.type='button';receipt.setAttribute('aria-label',t('Message details'));receipt.addEventListener('click',()=>messageReceipts(message));footer.append(receipt);body.append(footer);
-    const actions=el('div','message-actions'),reply=el('button','message-action',t('Reply')),copy=el('button','message-action',t('Copy'));reply.type=copy.type='button';reply.disabled=$('#compose-form').hidden;reply.setAttribute('aria-label',t('Reply to {0}',name));reply.addEventListener('click',()=>composer.reply(message));copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(typeof message.content==='string'?message.content:JSON.stringify(message.content,null,2));toast(t('Message copied'));}catch{toast(t('Could not copy this message'));}});actions.append(reply,copy);article.append(body,actions);list.append(article);previous=message;
+    const actions=el('div','message-actions'),reply=el('button','message-action',t('Reply')),copy=el('button','message-action',t('Copy'));reply.type=copy.type='button';reply.disabled=$('#compose-form').hidden;reply.setAttribute('aria-label',t('Reply to {0}',name));reply.addEventListener('click',()=>composer.reply(message));copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(typeof message.content==='string'?message.content:JSON.stringify(message.content,null,2));toast(t('Message copied'));}catch{toast(t('Could not copy this message'));}});actions.append(reply,copy);article.append(body,actions);return article;
+}
+function messageFragment(messages, previous) {
+  const fragment=document.createDocumentFragment();
+  const byId=new Map(state.messages.map(message=>[message.id,message]));
+  let previousDay=previous?new Date(previous.created_at).toLocaleDateString(getLocale()):undefined;
+  for(const message of messages){
+    const day=new Date(message.created_at).toLocaleDateString(getLocale());
+    if(day!==previousDay){const separator=el('div','date-separator');separator.dataset.day=day;separator.append(el('span','',date(message.created_at)));fragment.append(separator);previousDay=day;}
+    fragment.append(buildMessageNode(message, previous, byId));
+    previous=message;
   }
+  return fragment;
+}
+function renderMessages(forceScroll=false) {
+  if(!state.currentThread)return;
+  const list=$('#message-list'),scroll=list.scrollTop,atBottom=list.scrollHeight-scroll-list.clientHeight<100;
+  const previousCount=list.querySelectorAll('.message').length;list.replaceChildren();
+  if(!state.messages.length){const empty=el('div','conversation-start');empty.append(conversationAvatar(state.currentThread),el('h2','',chatName(state.currentThread,state.me.id)),el('p','',t('A fresh conversation. Send the first message.')));list.append(empty);}
+  else list.append(messageFragment(state.messages, null));
   if(atBottom||forceScroll){list.scrollTop=list.scrollHeight;$('#jump-latest').hidden=true;}else{list.scrollTop=scroll;if(state.messages.length>previousCount)$('#jump-latest').hidden=false;}
+}
+// Incremental: new messages append without rebuilding the whole list.
+function appendMessages(fresh, forceScroll=false) {
+  const list=$('#message-list');
+  list.querySelector('.conversation-start')?.remove();
+  const atBottom=list.scrollHeight-list.scrollTop-list.clientHeight<100;
+  const previous=state.messages[state.messages.length-fresh.length-1]||null;
+  list.append(messageFragment(fresh, previous));
+  if(atBottom||forceScroll){list.scrollTop=list.scrollHeight;$('#jump-latest').hidden=true;}
+  else $('#jump-latest').hidden=false;
+}
+// Scroll-up history: prepend older page, keep the reading position stable.
+function prependMessages(older) {
+  const list=$('#message-list');
+  const beforeHeight=list.scrollHeight, beforeTop=list.scrollTop;
+  const firstExistingDay=state.messages[older.length]?new Date(state.messages[older.length].created_at).toLocaleDateString(getLocale()):null;
+  const lastOlderDay=new Date(older.at(-1).created_at).toLocaleDateString(getLocale());
+  list.prepend(messageFragment(older, null));
+  if(firstExistingDay===lastOlderDay){
+    const separators=list.querySelectorAll('.date-separator');
+    // Drop the now-duplicate separator that used to head the existing list.
+    for(const sep of separators){ if(sep.dataset.day===lastOlderDay && sep.nextElementSibling?.dataset?.messageId===state.messages[older.length]?.id){ sep.remove(); break; } }
+  }
+  list.scrollTop=beforeTop+(list.scrollHeight-beforeHeight);
 }
 async function sendMessage() {
   const threadId=state.selected,content=$('#message-text').value,payload=composer.payload();

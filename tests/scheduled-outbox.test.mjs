@@ -36,12 +36,12 @@ const legacyJob=(patch={})=>({id:'job_fixture',thread_id:'thr_fixture',content:'
 
 test('scheduled text uses the API UTF-8 byte limit and preserves exact boundary content',async t=>{
   const f=await fixture(t);
-  for(const content of ['a'.repeat(16385),'界'.repeat(5462),'😀'.repeat(4097),'\0'.repeat(16384),' \n\t']){
-    await assert.rejects(f.run(['send','thr_fixture',content,'--at',past]),/16384 UTF-8 bytes/);
+  for(const content of ['a'.repeat(61441),'界'.repeat(20481),'😀'.repeat(15361),'\0'.repeat(16384),' \n\t']){
+    await assert.rejects(f.run(['send','thr_fixture',content,'--at',past]),/61440 UTF-8 bytes/);
     assert.equal(f.requests.length,0,'invalid content is rejected before any API call');
   }
   await assert.rejects(f.readQueue(),{code:'ENOENT'});
-  const accepted=['a'.repeat(16384),'界'.repeat(5461)+'a','😀'.repeat(4096)];
+  const accepted=['a'.repeat(61440),'界'.repeat(20480),'😀'.repeat(15360)];
   for(const content of accepted){
     const {job}=await f.run(['send','thr_fixture',content,'--at',past]);
     assert.equal(job.content,content);assert.equal(job.profile_url,f.config.url);assert.equal(job.principal_id,f.config.principal_id);
@@ -55,7 +55,7 @@ test('flush validates the complete active outbox before dispatch and never rewri
   const corrupt=[null,[],{},legacyJob({id:'invalid'}),legacyJob({id:'job_'+'x'.repeat(77)}),
     legacyJob({next_at:'not-a-date'}),legacyJob({next_at:null}),legacyJob({next_at:'2026-02-30T00:00:00.000Z'}),
     legacyJob({thread_id:'not-a-thread'}),legacyJob({thread_id:'thr_'+'x'.repeat(77)}),
-    legacyJob({content:null}),legacyJob({content:' '.repeat(5)}),legacyJob({content:'😀'.repeat(4097)}),legacyJob({content:'\0'.repeat(16384)}),
+    legacyJob({content:null}),legacyJob({content:' '.repeat(5)}),legacyJob({content:'😀'.repeat(15361)}),legacyJob({content:'\0'.repeat(16384)}),
     ...[0,-1,29,86401,30.5,'60',null].map(every_seconds=>legacyJob({every_seconds})),
     legacyJob({cancelled:'false'}),legacyJob({completed_at:'not-a-date'})];
   for(const invalid of corrupt){
@@ -70,7 +70,7 @@ test('flush validates the complete active outbox before dispatch and never rewri
 
 test('legacy jobs remain deliverable and cancellation can recover invalid active content',async t=>{
   const f=await fixture(t),future=new Date(Date.now()+3600_000).toISOString();
-  await f.writeQueue([legacyJob({content:'😀'.repeat(4097)}),legacyJob({id:'job_future',next_at:future})]);
+  await f.writeQueue([legacyJob({content:'😀'.repeat(15361)}),legacyJob({id:'job_future',next_at:future})]);
   await f.run(['cancel','job_fixture']);
   assert.deepEqual((await f.run(['flush'])).delivered,[]);assert.equal(f.requests.length,0);
   await f.writeQueue([legacyJob(),legacyJob({id:'job_recurring',every_seconds:30}),legacyJob({id:'job_future',next_at:future})]);

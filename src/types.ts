@@ -19,11 +19,12 @@ export interface NewMessage {
   mentions?: string[];
   recipients: string[]; new_thread?: { title: string; members: string[]; kind?: 'group' | 'direct' };
 }
-export interface Page<T> { items: T[]; next_cursor: string; has_more: boolean }
+export interface Page<T> { items: T[]; next_cursor: string; has_more: boolean; prev_cursor?: string | null; has_older?: boolean }
 export interface MessageStore {
   put(message: NewMessage): Promise<{ message: Message; replayed: boolean }>;
   get(id: string): Promise<Message | null>;
   listInbox(principal: string, cursor: number, limit: number, includeAcked: boolean): Promise<Page<Message>>;
   listThread(thread: string, cursor: number, limit: number): Promise<Page<Message>>;
+  listThreadBefore(thread: string, before: number | null, limit: number): Promise<Page<Message>>;
   ack(id: string, principal: string): Promise<string | null>;
 }
